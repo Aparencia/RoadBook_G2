@@ -3,21 +3,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { makeRepo, runCli, scriptPath, sh, writeFile, writeManifest } from './helpers.mjs';
+import { baseRepo, makeRepo, runCli, scriptPath, sh, writeFile, writeManifest } from './helpers.mjs';
 
 const STAGE = scriptPath('stage.mjs');
 const tempIndex = (repo) => path.join(repo, '.git', 'index.receipt.dry');
 
 function runStage(repo, args) {
   return runCli(STAGE, ['--cwd', repo, ...args]);
-}
-
-function baseRepo(files = ['a.txt']) {
-  const repo = makeRepo();
-  for (const file of files) writeFile(repo, file, 'one\n');
-  sh(repo, ['add', '--', ...files]);
-  sh(repo, ['commit', '-qm', 'base']);
-  return repo;
 }
 
 test('暂存合规清单：索引就绪、树可复算、临时索引不残留', () => {

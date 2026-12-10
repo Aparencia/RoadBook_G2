@@ -88,6 +88,11 @@ function diffCached(root, head, env) {
   return changes;
 }
 
+/** 暂存对比 HEAD 的变更清单；读不到返回 null */
+export function stagedChanges(root, head) {
+  return diffCached(root, head);
+}
+
 function withTempIndex(root, fn) {
   const gitDir = absoluteGitDir(root);
   if (!gitDir) return { ok: false, code: 'NOT_A_REPO', detail: '找不到 .git 目录' };

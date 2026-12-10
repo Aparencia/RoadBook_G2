@@ -42,3 +42,12 @@ export function writeManifest(repo, paths) {
   fs.writeFileSync(file, paths.join('\n') + '\n');
   return file;
 }
+
+/** 建一个带首笔提交的仓库；首笔只放 files 里的文件 */
+export function baseRepo(files = ['a.txt']) {
+  const repo = makeRepo();
+  for (const file of files) writeFile(repo, file, 'one\n');
+  sh(repo, ['add', '--', ...files]);
+  sh(repo, ['commit', '-qm', 'base']);
+  return repo;
+}
