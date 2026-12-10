@@ -1,6 +1,7 @@
 # Git 文件管理与回执 · 设计
 
 > 2026-12-09 · 2G 设计稿 · 待确认 ｜ 关联：[2G 重构计划](../docs/refactor/REFACTOR_2026-12-09_roadbook-2g.md)
+> 2026-12-11 修订：§2 索引按 [docs.md §4](<docs.md>) 同口径拆成派生缓存与异常台账——派生的不入库，判断的才入库。
 > 范围：RoadBook 自身仓库（self）与它指导的项目（target）两档。不含 GUI、常驻进程、数据库。
 
 ## 0. 一句话
@@ -11,25 +12,29 @@ git 是唯一事实源：文件的存在、变化、范围与门禁结果全部�
 
 | 档 | 对象 | 启用 | 
 | :-- | :-- | :-- |
-| self | RoadBook 自身 | 登记、引用、预算、D14 拆分、双语镜像、包白名单 |
+| self | RoadBook 自身 | 异常台账、引用、预算、D14 拆分、双语镜像、包白名单 |
 | target | 被指导项目 | 锚点、批次账本、工作树干净、回滚点（只这四项） |
 
 不混用的理由：用户项目没有 49 张双语卡，也不该因为一个文件超过 500 行判红。把 self 的判据套上去会红一片，然后所有人开始忽略告警。
 
 ## 2. 索引表
 
-`docs/registry/files.jsonl`，按路径排序，一个文件一行。
+两个文件，与 [docs.md §4](<docs.md>) 同口径：派生的不入库，判断的才入库。
 
-派生字段（工具算，人不填）：`blob`（`git ls-files -s` 的哈希）、`lines`（node 计数，不用 PowerShell）、`refs`（import 与显式路径）、`runtime`（是否在包白名单）。
-手填字段只有三个：`lifecycle`、`expires`、`replacedBy`。
+| 文件 | 入库 | 内容 |
+| :-- | :-- | :-- |
+| `files.cache.jsonl`（派生） | 否 | `path` / `blob`（`git ls-files -s` 的哈希）/ `lines`（node 计数，不用 PowerShell）/ `refs`（import 与显式路径）/ `runtime`（是否在包白名单） |
+| `docs/registry/files.ledger.jsonl`（异常台账） | 是 | 只有非默认状态：`lifecycle`（`planned` / `deprecated` / `retired`）、`expires`、`replacedBy` |
 
-状态机四个：`active` / `planned` / `deprecated` / `retired`。`planned` 覆盖「声明了还没建」，`retired` 留墓碑带提交哈希，`deprecated` 必须带接替者与到期。
+在库文件默认 `active`，**默认状态不登记**——「未登记」不再作为判据，因为不登记就是 active，漏不了。台账每条的路径必须存在（`retired` 除外），否则红。
 
-缓存规则：`files index --rebuild` 从 git 重算，与盘上不一致判红 —— 不允许两份状态。
+状态机四个不变：`active` / `planned` / `deprecated` / `retired`。`planned` 覆盖「声明了还没建」，`retired` 留墓碑带提交哈希，`deprecated` 必须带接替者与到期。
+
+快照不进库：要某一版的清单，`git ls-tree <tag>` 重算即可。提交一份会过时的索引，等于给自己造第二份状态。
 
 ## 3. 四个视图
 
-- **登记**：在库文件要么有记录，要么命中一条带理由的排除规则；反向也要查注册了但文件不在。
+- **登记**：改为**异常**——台账每条路径必须存在（`retired` 除外），`deprecated` 必带接替者与到期。不再要求「在库文件必须有记录」，默认 `active`。
 - **引用**：只认代码 import 与显式路径；散文引用不判，避免误报。
 - **预算**：双计数器读 `git ls-files`；D14 强制拆分件沿用旧版那五条可证伪断言，不重新发明。
 - **变更**：`diff --name-status -z <锚点>..HEAD` 出净增删与范围，未申报的删除判红。
@@ -78,17 +83,17 @@ Roadbook-Gate: check=0;route=0;rules=0
 
 ## 8. CLI
 
-`files check | report --json | diff <锚点> | verify --range <区间> | index --rebuild | add | deprecate | retire`，退出码 0 / 1 / 2。git 读只走三样：`ls-files -s`、`diff --name-status -z`、`log --format`；路径一律 `-z`，不解析带引号的输出。
+`files check | report --json | diff <锚点> | verify --range <区间> | index --rebuild | deprecate | retire | restore`，退出码 0 / 1 / 2。没有 `add`：在库即 `active`，不需要登记。git 读只走三样：`ls-files -s`、`diff --name-status -z`、`log --format`；路径一律 `-z`，不解析带引号的输出。
 
 ## 9. 未决
 
 - **v1 不导入**（2026-12-10 用户裁决：2G 全量重建、v1 只读参考）：本设计面向 2G 自己的仓库与被指导项目，不涉及历史迁移。原先「单笔导入 + `Roadbook-Init` 边界」的方案随该裁决作废；将来若真要把某个外部仓库并入 2G，再按 §6 的边界标记重新讨论，且必须先证明并入比重建便宜。
 - **重命名**：`Scope-Sha` 对重命名敏感，`git diff` 默认不检测重命名，必须带 `-M`，并明确改名算不算范围内。
-- **项目内 `.roadbook/` 目录**：要项目方接受；不接受时状态只能放 RoadBook 侧，代价是换路径就认不出是同一个项目。
+- **项目内 `.roadbook/` 目录**：要项目方接受；不接受时状态放 RoadBook 侧，项目身份改用 `remote URL` 或 root commit 哈希（不拿路径当身份），继续可用。
 
 ## 10. 落地顺序
 
-规则立起来之后的第一切片只做只读：索引生成、`check`、`adopt --check`、`verify`（历史没有 trailer 就全空）。写面（`add`/`deprecate`/`retire`、自动提交、hook 安装）等只读面在真实仓库跑过一轮再加。
+规则立起来之后的第一切片只做只读：派生索引（现算现用）、`check`、`adopt --check`、`verify`（历史没有 trailer 就全空）。写面（`deprecate`/`retire`、异常台账追加、自动提交、hook 安装）等只读面在真实仓库跑过一轮再加。
 
 ## 11. 明确不做
 

@@ -34,6 +34,7 @@ node tools/receipt.mjs show --rev HEAD
 
 - [`design/git-files.md`](<design/git-files.md>) —— git 文件管理与提交回执的总设计
 - [`design/git-commit.md`](<design/git-commit.md>) —— 提交面（stage / commit）的具体设计与接口契约
+- [`design/docs.md`](<design/docs.md>) —— 项目文档管理：七槽位、认领制、tag 即整合证明
 - [`tools/`](<tools/>) —— 回执工具与契约测试
 - [`docs/refactor/REFACTOR_2026-12-09_roadbook-2g.md`](<docs/refactor/REFACTOR_2026-12-09_roadbook-2g.md>) —— 重建计划与批次
 
