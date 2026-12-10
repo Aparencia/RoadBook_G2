@@ -19,14 +19,14 @@ export class GitError extends Error {
   }
 }
 
-function run(args, { cwd, input } = {}) {
+function run(args, { cwd, input, env } = {}) {
   const proc = spawnSync('git', args, {
     cwd,
     input,
     maxBuffer: 64 * 1024 * 1024,
     shell: false,
     windowsHide: true,
-    env: { ...process.env, ...ENV },
+    env: { ...process.env, ...ENV, ...(env ?? {}) },
   });
   if (proc.error) {
     if (proc.error.code === 'ENOENT') throw new GitError('GIT_MISSING', 'git 不在 PATH 上');
@@ -67,6 +67,11 @@ export function assertGit(cwd) {
 
 export function repoRoot(cwd) {
   const r = git(['rev-parse', '--show-toplevel'], { cwd });
+  return r.code === 0 ? r.out.trim() : null;
+}
+
+export function absoluteGitDir(cwd) {
+  const r = git(['rev-parse', '--absolute-git-dir'], { cwd });
   return r.code === 0 ? r.out.trim() : null;
 }
 

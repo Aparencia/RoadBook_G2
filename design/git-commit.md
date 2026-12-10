@@ -129,29 +129,40 @@ node tools/receipt.mjs show   [--rev HEAD] [--json]
 4. `commit`（组消息 + 回读）+ 4 条负控。
 5. 合并 `show`，在真实历史跑一次完整红→绿。
 
-每步一次提交、一条可复跑验证、一个回退点。第 1、2 步已落地（2026-12-10，见 §12）。
+每步一次提交、一条可复跑验证、一个回退点。第 1–3 步已落地（2026-12-10，见 §12）。
 
 ## 12 模块与接口契约
 
-本节签名以 `tools/` 下的实现为准；`verify` 已落地，`stage` / `commit` 未落地。
+本节签名以 `tools/` 下的实现为准；`verify` 与 `stage` 已落地，`commit` 未落地。
 
 | 文件 | 职责 | 对外 |
 | :-- | :-- | :-- |
-| `tools/lib/git.mjs` | 唯一的 git 调用面 | `git()` `gitZ()` `version()` `assertGit()` `repoRoot()` `resolveCommit()` `shortSha()` `parentsOf()` `messageOf()` `changedPaths()` `revList()` `parseTrailers()` `GitError` `MIN_GIT` |
+| `tools/lib/git.mjs` | 唯一的 git 调用面 | `git()` `gitZ()` `version()` `assertGit()` `repoRoot()` `absoluteGitDir()` `resolveCommit()` `shortSha()` `parentsOf()` `messageOf()` `changedPaths()` `revList()` `parseTrailers()` `GitError` `MIN_GIT` |
 | `tools/lib/receipts.mjs` | 回执语法 | `RECEIPT_KEYS` `MAX_VALUE` `canonicalPaths()` `scopeSha()` `inspectCommit()` |
+| `tools/lib/stage.mjs` | 清单校验、预演、暂存、回滚 | `parseManifest()` `validatePaths()` `indexIsClean()` `planStage()` `applyStage()` `rollbackStage()` `stagedBlobs()` |
 | `tools/verify.mjs` | G1a CLI | `--range <a..b>` `--rev <sha>` `--json` `--cwd <dir>` |
-| `tools/test/verify.test.mjs` | 契约与负控 | 9 条 |
-| `tools/lib/stage.mjs` `tools/lib/commit.mjs` | G1b，未落地 | — |
+| `tools/stage.mjs` | G1b CLI（stage） | `--manifest <file\|->` `--dry-run` `--json` `--cwd <dir>` |
+| `tools/test/helpers.mjs` | 测试夹具 | `makeRepo()` `writeFile()` `headSha()` `writeManifest()` `runCli()` |
+| `tools/lib/commit.mjs` `tools/commit.mjs` | G1b，未落地 | — |
 
 不变量：
 
 - 参数一律数组、不经 shell；读取一律 `-z`（`rev-list` 除外，它输出换行分隔）。
 - 路径出入都是仓库根相对的 `/` 分隔串；比较前经 `canonicalPaths` 归一（`\`→`/`、去 `./`、去重、UTF-8 字节序）。
+- 清单项写进 stdin 时统一加 `:(literal)` 前缀；清单只收文件路径。
+- 预演用 `$GIT_DIR/index.receipt.dry`，`finally` 删除；真实索引只在 apply 阶段写。
+- 暂存的前提是索引整体干净；回滚只还原清单内路径，脏索引下回滚无法证明正确，所以直接拒绝。
+- 集合比对不看状态字母，只看路径集合；声明了但没有可暂存的改动同样判 `STAGE_MISMATCH`。
 - `GitError` 只用于 spawn 失败与 git 缺失；业务判定一律返回 `problems[]`，由 CLI 映射退出码。
 - 人类文本进 stdout，诊断与补救命令进 stderr；`--json` 时 stdout 只有一行 JSON。
-- 信封：失败 `{ok:false, code, message}`；成功 `{ok, range, git, commits[], summary}`。
+- 信封：失败 `{ok:false, code, message}` 或 `{ok:false, code, detail, problems[], remedy}`；成功 `{ok, code, phase, ...}`。
 - `inspectCommit` 只认五个 key；`Gate` 的值不解析（§4）。
 
-契约测试：`node --test tools/test/`，2026-12-10 全绿 9/9——绿（合规提交、中文与空格路径）、负控（手改 Anchor、缺 trailer、Scope-Sha 不符、无 trailer、重复批次）、环境（非仓库退出 2）、语法（排序口径）。
+契约测试：`node --test tools/test/`，2026-12-10 全绿 18/18。
+
+- `verify`（9 条）：绿（合规提交、中文与空格路径）、负控（手改 Anchor、缺 trailer、Scope-Sha 不符、无 trailer、重复批次）、环境（非仓库退出 2）、语法（排序口径）。
+- `stage`（9 条）：绿（索引就绪、树可复算、临时索引不残留）、预演（真实索引零改动、树与正式一致）、负控（空清单、路径不存在、目录项、绝对路径、被忽略文件、脏索引、声明无改动后整体回滚）。
+
+负控本身也被负控过：把 `applyStage` 的比对条件临时改成 `if (false)`，只有「声明无改动」那一条变红，其余 8 条照绿——说明该负控确实挂在判据上，不是顺路变绿（已还原）。
 
 真实历史：`node tools/verify.mjs` 在 G0 `e1f39e8` 上出绿（1 绿 / 0 黄 / 0 红，退出 0），`Roadbook-Scope-Sha: 7d765b53f8ec` 复算相符。

@@ -1,40 +1,14 @@
 // tools/test/verify.test.mjs · G1a 只读面的契约测试（含负控）
 // 跑法：node --test tools/test/
-import { spawnSync } from 'node:child_process';
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fileURLToPath } from 'node:url';
+import { headSha, makeRepo, runCli, scriptPath, sh, writeFile } from './helpers.mjs';
 import { scopeSha } from '../lib/receipts.mjs';
 
-const VERIFY = fileURLToPath(new URL('../verify.mjs', import.meta.url));
-
-function sh(cwd, args) {
-  return execFileSync('git', args, { cwd, encoding: 'utf8' });
-}
-
-function makeRepo() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rb-verify-'));
-  sh(dir, ['init', '-q', '.']);
-  sh(dir, ['config', 'user.email', 'test@example.invalid']);
-  sh(dir, ['config', 'user.name', 'test']);
-  sh(dir, ['config', 'core.autocrlf', 'false']);
-  return dir;
-}
-
-function writeFile(repo, rel, content = 'x\n') {
-  const abs = path.join(repo, rel);
-  fs.mkdirSync(path.dirname(abs), { recursive: true });
-  fs.writeFileSync(abs, content);
-}
-
-function headSha(repo) {
-  const r = spawnSync('git', ['rev-parse', '--verify', '--quiet', 'HEAD'], { cwd: repo, encoding: 'utf8' });
-  return r.status === 0 ? r.stdout.trim() : null;
-}
+const VERIFY = scriptPath('verify.mjs');
 
 /** 造一笔带 trailer 的提交；omit 可删字段，anchor/scope 可篡改 */
 function makeCommit(repo, files, opts = {}) {
@@ -71,7 +45,7 @@ function makeCommit(repo, files, opts = {}) {
 }
 
 function runVerify(repo, extra = []) {
-  return spawnSync(process.execPath, [VERIFY, '--cwd', repo, ...extra], { encoding: 'utf8' });
+  return runCli(VERIFY, ['--cwd', repo, ...extra]);
 }
 
 test('Scope-Sha 对顺序不敏感、对路径集合敏感', () => {
