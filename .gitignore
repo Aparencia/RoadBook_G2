@@ -1,0 +1,22 @@
+# 依赖与运行产物
+node_modules/
+*.log
+
+# 本地缓存
+.dsh-code-index/
+.playwright-mcp/
+
+# 环境与密钥（永不提交）
+.env
+.env.local
+*.pem
+*.key
+
+# 并行工作区
+.worktrees/
+
+# 编辑器与系统杂物
+*.tmp
+~$*
+Thumbs.db
+desktop.ini
