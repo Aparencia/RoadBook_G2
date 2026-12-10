@@ -49,10 +49,10 @@ function fail(code, detail, { json, problems = [], exit = 1 }) {
   process.exitCode = exit;
 }
 
-function main() {
+export function main(argv) {
   let opts;
   try {
-    opts = parseArgs(process.argv.slice(2));
+    opts = parseArgs(argv);
   } catch (err) {
     if (err instanceof UsageError) {
       process.stderr.write(`${err.message}\n\n${USAGE}\n`);
@@ -154,4 +154,4 @@ function main() {
   process.stdout.write(lines.join('\n') + '\n');
 }
 
-main();
+if (import.meta.main) main(process.argv.slice(2));

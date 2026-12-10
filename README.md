@@ -1,6 +1,6 @@
 # RoadBook 2G
 
-**状态**：重建中（2026-12-10 起）。仓库里现在只有种子：本文件、`.gitignore`、`.gitattributes`、一份规则占位 `AGENTS.md`、两份设计稿。
+**状态**：重建中（2026-12-10 起）。仓库里有种子文档、三份设计稿、回执工具（`tools/`，33 条契约测试全绿）、一份规则占位 `AGENTS.md`。
 
 ## 这是什么
 
@@ -16,11 +16,27 @@ RoadBook 的第二代。目标不变——流程知识放磁盘、agent 按事�
 
 使用协议见 [重构计划 §3](<docs/refactor/REFACTOR_2026-12-09_roadbook-2g.md>)。
 
+## 回执工具
+
+`tools/receipt.mjs` 是唯一入口：`verify` 审计历史、`stage` 预演与暂存、`commit` 提交并回读、`show` 读单笔回执。设计见 [design/git-commit.md](<design/git-commit.md>)。
+
+```
+node tools/receipt.mjs verify --range e1f39e8..HEAD
+node tools/receipt.mjs stage --manifest .git/manifest.txt --dry-run
+node tools/receipt.mjs commit --expect-tree <stage 输出的树> --card G1a --batch G1a.4 \
+  --type feat --scope receipt --summary "一句话" --gate "tests=33/33"
+node tools/receipt.mjs show --rev HEAD
+```
+
+自检：`node --test tools/test/`（33 条，含负控与变异检查过的判据）。
+
 ## 目录
 
-- [`design/git-files.md`](<design/git-files.md>) —— git 文件管理与提交回执的设计
+- [`design/git-files.md`](<design/git-files.md>) —— git 文件管理与提交回执的总设计
+- [`design/git-commit.md`](<design/git-commit.md>) —— 提交面（stage / commit）的具体设计与接口契约
+- [`tools/`](<tools/>) —— 回执工具与契约测试
 - [`docs/refactor/REFACTOR_2026-12-09_roadbook-2g.md`](<docs/refactor/REFACTOR_2026-12-09_roadbook-2g.md>) —— 重建计划与批次
 
 ## 当前没有的东西
 
-没有 `check.ps1`、没有 `STATE.md`、没有卡片、没有插件。规则与门禁是 G1 批次的产物，在它们立起来之前，本仓库不接受"门禁通过"这类声明。
+没有总门禁（`check.ps1` 那类）、没有 `STATE.md`、没有卡片、没有插件。规则体系（A/B/C/D 怎么取）尚未立；在它立起来之前，本仓库只接受"可复跑的命令 + 真实输出"作为证据，不接受"门禁通过"这类声明。

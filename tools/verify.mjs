@@ -50,10 +50,10 @@ function bail(code, message, json) {
   process.exitCode = 2;
 }
 
-function main() {
+export function main(argv) {
   let opts;
   try {
-    opts = parseArgs(process.argv.slice(2));
+    opts = parseArgs(argv);
   } catch (err) {
     if (err instanceof UsageError) {
       process.stderr.write(`${err.message}\n\n${USAGE}\n`);
@@ -168,4 +168,4 @@ function main() {
   process.exitCode = failed ? 1 : 0;
 }
 
-main();
+if (import.meta.main) main(process.argv.slice(2));

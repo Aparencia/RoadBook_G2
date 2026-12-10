@@ -129,22 +129,23 @@ node tools/receipt.mjs show   [--rev HEAD] [--json]
 4. `commit`（组消息 + 回读）+ 4 条负控。
 5. 合并 `show`，在真实历史跑一次完整红→绿。
 
-每步一次提交、一条可复跑验证、一个回退点。第 1–4 步已落地（2026-12-10，见 §12）。
+每步一次提交、一条可复跑验证、一个回退点。第 1–5 步已落地（2026-12-10，见 §12）。
 
 ## 12 模块与接口契约
 
-本节签名以 `tools/` 下的实现为准；`verify` / `stage` / `commit` 已落地，`receipt.mjs` 收口未做。
+本节签名以 `tools/` 下的实现为准；四个入口都由 `tools/receipt.mjs` 分发。
 
 | 文件 | 职责 | 对外 |
 | :-- | :-- | :-- |
 | `tools/lib/git.mjs` | 唯一的 git 调用面 | `git()` `gitZ()` `version()` `assertGit()` `repoRoot()` `absoluteGitDir()` `resolveCommit()` `shortSha()` `parentsOf()` `messageOf()` `changedPaths()` `revList()` `parseTrailers()` `GitError` `MIN_GIT` |
 | `tools/lib/receipts.mjs` | 回执语法 | `RECEIPT_KEYS` `MAX_VALUE` `canonicalPaths()` `scopeSha()` `inspectCommit()` |
-| `tools/lib/stage.mjs` | 清单校验、预演、暂存、回滚 | `parseManifest()` `validatePaths()` `indexIsClean()` `planStage()` `applyStage()` `rollbackStage()` `stagedBlobs()` |
-| `tools/verify.mjs` | G1a CLI | `--range <a..b>` `--rev <sha>` `--json` `--cwd <dir>` |
-| `tools/stage.mjs` | G1b CLI（stage） | `--manifest <file\|->` `--dry-run` `--json` `--cwd <dir>` |
-| `tools/test/helpers.mjs` | 测试夹具 | `makeRepo()` `writeFile()` `headSha()` `writeManifest()` `runCli()` |
+| `tools/lib/stage.mjs` | 清单校验、预演、暂存、回滚 | `parseManifest()` `validatePaths()` `indexIsClean()` `planStage()` `applyStage()` `rollbackStage()` `stagedBlobs()` `stagedChanges()` |
 | `tools/lib/commit.mjs` | 组消息、提交、回读 | `TYPES` `buildMessage()` `validateFields()` `commitBatch()` `readbackCommit()` |
-| `tools/commit.mjs` | G1b CLI（commit） | `--expect-tree` `--card` `--batch` `--type` `--scope` `--summary` `--gate` `--body-file` `--json` `--cwd` |
+| `tools/receipt.mjs` | 唯一入口（分发四个子命令） | `verify` `stage` `commit` `show` |
+| `tools/verify.mjs` | 子命令：审计历史回执 | `--range <a..b>` `--rev <sha>` `--json` `--cwd <dir>` |
+| `tools/stage.mjs` | 子命令：预演与暂存 | `--manifest <file\|->` `--dry-run` `--json` `--cwd <dir>` |
+| `tools/commit.mjs` | 子命令：提交与回读 | `--expect-tree` `--card` `--batch` `--type` `--scope` `--summary` `--gate` `--body-file` `--json` `--cwd` |
+| `tools/test/helpers.mjs` | 测试夹具 | `makeRepo()` `writeFile()` `headSha()` `writeManifest()` `runCli()` `baseRepo()` |
 
 不变量：
 
@@ -164,11 +165,12 @@ node tools/receipt.mjs show   [--rev HEAD] [--json]
 - 信封：失败 `{ok:false, code, message}` 或 `{ok:false, code, detail, problems[], remedy}`；成功 `{ok, code, phase, ...}`。
 - `inspectCommit` 只认五个 key；`Gate` 的值不解析（§4）。
 
-契约测试：`node --test tools/test/`，2026-12-10 全绿 27/27。
+契约测试：`node --test tools/test/`，2026-12-10 全绿 33/33。
 
 - `verify`（9 条）：绿（合规提交、中文与空格路径）、负控（手改 Anchor、缺 trailer、Scope-Sha 不符、无 trailer、重复批次）、环境（非仓库退出 2）、语法（排序口径）。
 - `stage`（9 条）：绿（索引就绪、树可复算、临时索引不残留）、预演（真实索引零改动、树与正式一致）、负控（空清单、路径不存在、目录项、绝对路径、被忽略文件、脏索引、声明无改动后整体回滚）。
 - `commit`（9 条）：绿（HEAD 前进且消息逐字、正文与 trailer 分隔、verify 判绿）、幂等（同批同树 NOOP）、负控（同批不同树 CONFLICT、暂存后改索引 STAGED_CHANGED、无改动 NO_CHANGES、hook 拒绝 COMMIT_REJECTED、字段换行、非法 type）。
+- `receipt`（6 条）：一条链（stage → commit → verify 走同一入口）、`show` 读回五字段、帮助与用法、未知子命令退出 2、子命令退出码透传、跨进程共享索引。
 
 负控本身也被负控过（三次变异检查，均已还原）：把 `applyStage` 的比对条件改成 `if (false)`，只有「声明无改动」变红；把 `commitBatch` 的树守卫改成 `if (false)`，只有 `STAGED_CHANGED` 那条变红；把 hook 退出码判断改成 `if (false)`，只有 `COMMIT_REJECTED` 那条变红。
 
