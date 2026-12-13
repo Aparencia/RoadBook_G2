@@ -1,6 +1,6 @@
 # RoadBook 2G
 
-**状态**：**v0.2.0（2026-12-13）已发布**：v0.1.0 骨架 + v0.2.0 docs doctor；第二圈骨架文件零改动。`node tools/gate.mjs` 是"完成"的唯一入口，46 条契约测试。版本与回滚见 [CHANGELOG.md](<CHANGELOG.md>)。
+**状态**：**v0.2.0（2026-12-13）已发布**：v0.1.0 骨架 + v0.2.0 docs doctor；第二圈骨架文件零改动。R-003 圈迹数据层在建（`tools/trace.mjs`）。`node tools/gate.mjs` 是"完成"的唯一入口，54 条契约测试。版本与回滚见 [CHANGELOG.md](<CHANGELOG.md>)。
 
 ## 这是什么
 
@@ -30,11 +30,24 @@ node tools/receipt.mjs commit --expect-tree <stage 输出的树> --card R-001 --
 node tools/receipt.mjs show --rev HEAD
 ```
 
-自检：`node --test tools/test/`（46 条，含负控）。
+自检：`node --test tools/test/`（54 条，含负控）。
 
 ## 文档体检
 
 `node tools/docs.mjs doctor`：只读四行——槽位覆盖与未归类、触发器（本圈 `n/a`）、台账悬挂、process 积压。`--json` 给同一份数据。
+
+## 圈迹
+
+`node tools/trace.mjs` 只读派生每圈七段证据、门禁读数与历史圈；终端按实际顺序，`--json` 给 DSH 左栏「圈迹」页同一份数据。
+
+```
+node tools/trace.mjs                      # 当前圈（STATE「当前需求」，取不到取最新）
+node tools/trace.mjs --cycle R-002        # 指定圈
+node tools/trace.mjs --all                # 跨圈摘要：批次 / 时长 / gate / 骨架 diff / tag
+node tools/trace.mjs --cycle R-002 --json # 页面契约：round / segments / gate / history
+```
+
+第 5 段「上线」只有 `STATE.md` 一句话，标「仅声明」，不画成产物；数据全来自 git，不写盘。DSH 左栏「圈迹」页是外部查看器，不属于本仓库。
 
 ## 七段循环
 
