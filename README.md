@@ -1,6 +1,6 @@
 # RoadBook 2G
 
-**状态**：重建中（2026-12-10 起）。七段循环骨架已落盘（R-001）：规则、状态、门禁、想法池；`node tools/gate.mjs` 是"完成"的唯一入口，38 条契约测试。
+**状态**：**v0.1.0（2026-12-13）自用骨架已发布**。七段循环骨架：规则、状态、门禁、想法池；`node tools/gate.mjs` 是"完成"的唯一入口，40 条契约测试。版本与回滚见 [CHANGELOG.md](<CHANGELOG.md>)。
 
 ## 这是什么
 
@@ -44,6 +44,8 @@ node tools/receipt.mjs show --rev HEAD
 - [`design/docs.md`](<design/docs.md>) —— 项目文档管理：七槽位、认领制、tag 即整合证明
 - [`tools/`](<tools/>) —— 回执工具、gate 与契约测试
 - `docs/specs/`、`docs/reviews/` —— 当前圈的过程文档，发布前整合删除
+- [`docs/decisions/`](<docs/decisions/>) —— 决策与判断（永不删）
+- [`CHANGELOG.md`](<CHANGELOG.md>) —— 版本记录与回滚命令
 - [`docs/refactor/REFACTOR_2026-12-09_roadbook-2g.md`](<docs/refactor/REFACTOR_2026-12-09_roadbook-2g.md>) —— 重建计划与批次
 
 ## 当前没有的东西
