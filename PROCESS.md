@@ -23,11 +23,11 @@
 
 1. **想法**：工作中一有摩擦就写一行，不攒。每圈开始按顺序取前 3 条，其余留池。
 2. **需求**：一页，模板见下。写不出可执行验收的，退回想法。
-3. **建设**：一步一笔提交，每笔跑 gate 并把读数写进 `Roadbook-Gate`。红就先修，不跨步。
-4. **审查**：换一个新上下文（子代理或新会话），只给需求单、`git diff <起点>..<当前>`、gate 输出。审查者不看作者的解释。findings 必须带 `file:line` 与严重度；must-fix 清零才进上线。
+3. **建设**：一步一笔提交，每笔跑 gate。`Roadbook-Gate` 写的是**本笔提交前**的读数；提交后再跑一次，下一笔的读数覆盖上一笔。红就先修，不跨步。
+4. **审查**：换一个新上下文（子代理或新会话），只给需求单、`git diff <起点>..<当前>`、gate 输出。审查者不看作者的解释。findings 必须带 `file:line` 与严重度；must-fix 清零才进上线。首圈（R-001）bootstrap：由 agent 代行 must-fix 裁决，审查单记录，发布由人验收；R-002 起恢复人裁。
 5. **上线**：`git worktree add <临时目录> v<版本>`，在副本里跑 gate；再开一个新会话只读 AGENTS / STATE / PROCESS，报当前版本、下一步、门禁命令。两件都过才算上线。
-6. **版本**：先把过程文档的结论上移到 `CHANGELOG.md` 与 `docs/decisions/`，删 `docs/specs/R-xxx.md`、`docs/reviews/R-xxx.md`；再写 CHANGELOG 一节、打注解 tag、写回滚命令。
-7. **下一圈**：回写 STATE（版本、当前需求、下一步、锚点、工作树、骨架改动数），想法池重排，结束。
+6. **版本**：先把过程文档的结论上移到 `CHANGELOG.md` 与 `docs/decisions/`；写 CHANGELOG 一节（含回滚命令与本版提交哈希）；删除 `docs/specs/R-xxx.md`、`docs/reviews/R-xxx.md` 与打 tag 在同一笔，tag 打在发布提交上。可恢复性由 git 历史保证（删除前的提交仍在），发布后另做一份 `git bundle` 全量备份并 `git bundle verify`。
+7. **下一圈**：回写 STATE 记录区（圈状态、工作树、已发布版本、骨架改动数、未决、最近完成），想法池重排，结束。
 
 ## 需求单模板
 
@@ -56,19 +56,26 @@
 1. **范围**：diff 是否只做需求单里的事？越界项逐条列出。
 2. **验收**：每条验收是否真被覆盖？命令、退出码、谁跑的。
 3. **红绿**：新增或修改的判据有没有负控（改前红、改后绿）？
-4. **证据**：回执的 Scope-Sha / Gate 与实际是否相符？有无手写提交？
+4. **证据**：回执五字段是否齐全自洽？Card / Batch 是否符合 `R-xxx` / `R-xxx.n`？手写不可区分，只列可疑项。
 5. **状态**：STATE 的下一步、锚点、工作树是否与 git 一致？
 6. **承诺**：文档说 A、代码做 B 的地方，逐条列出。
 
 findings 写法：`file:line | must|should|nit | 一句话`。must-fix 必须为 0 才发布。
 
-## 发布清点（五条全过才打 tag）
+## 发布清点（六条全过才打 tag）
 
 1. 干净副本 gate 退出 0。
-2. CHANGELOG 有本节，逐条带 R 号。
-3. 决策与教训已上移，`docs/specs`、`docs/reviews` 为空。
-4. 注解 tag 指向发布提交，回滚命令写进 CHANGELOG。
-5. STATE 的下一步指向下一圈需求或"待意图"。
+2. gate 在发布提交前复跑为绿，读数贴进发布报告。
+3. CHANGELOG 有本节，逐条带 R 号，含回滚命令与本版提交哈希。
+4. 决策与教训已上移；`docs/specs`、`docs/reviews` 为空；删除与打 tag 同一笔。
+5. 注解 tag 指向发布提交；发布后 `git bundle` 全量备份并 `git bundle verify`。
+6. STATE 的下一步指向下一圈需求或"待意图"。
+
+## 首圈 bootstrap（只对 R-001 有效）
+
+- 无既有流程可依：需求批准、must-fix 裁决、裁决区回写由 agent 代行。
+- 证据记在 `docs/reviews/R-001.md`；发布由人验收。
+- R-002 起不再适用；若首圈后仍需代行，必须另立一条规则。
 
 ## 两圈验收
 
