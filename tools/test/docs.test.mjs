@@ -36,7 +36,7 @@ test('doctor：七槽位齐，四行输出与 JSON 一致', () => {
   const lines = human.stdout.trim().split(/\r?\n/);
   assert.equal(lines.length, 4);
   assert.match(lines[0], /^slots:\s+7\/7 covered/);
-  assert.match(lines[1], /^triggers:/);
+  assert.equal(lines[1], 'triggers: n/a（无计数）');
   assert.match(lines[2], /^ledger:\s+0 exceptions, 0 dangling/);
   assert.match(lines[3], /^process:\s+1 unintegrated/);
 
@@ -45,7 +45,10 @@ test('doctor：七槽位齐，四行输出与 JSON 一致', () => {
   const payload = JSON.parse(json.stdout);
   assert.equal(payload.slots.covered, 7);
   assert.deepEqual(payload.slots.missing, []);
+  assert.deepEqual(payload.slots.unmatched, []);
+  assert.deepEqual(payload.ledger, { exceptions: 0, dangling: 0 });
   assert.equal(payload.process.unintegrated, 1);
+  assert.equal(typeof payload.process.oldestDays, 'number');
 });
 
 test('doctor：缺槽位与 unmatched 计入', () => {
@@ -61,6 +64,29 @@ test('doctor：缺槽位与 unmatched 计入', () => {
   assert.equal(payload.slots.covered, 3);
   assert.deepEqual(payload.slots.missing, ['fact', 'judgment', 'lesson', 'process']);
   assert.deepEqual(payload.slots.unmatched, ['README.md']);
+});
+
+test('doctor：路径前缀优先于名称关键词，fact 配置进入扫描', () => {
+  const repo = makeRepo();
+  commitFiles(repo, {
+    'AGENTS.md': '# rules\n',
+    'STATE.md': '# state\n',
+    'CHANGELOG.md': '# change\n',
+    'docs/specs/SCHEMA.md': '# spec schema\n',
+    'predict.md': '# predict\n',
+    'openapi.yaml': 'openapi: 3\n',
+    'schema.sql': 'create table t(id int);\n',
+    'data.schema.json': '{}\n',
+    'incident.md': '# incident\n',
+  });
+  const r = runCli(DOCS, ['doctor', '--cwd', repo, '--json']);
+  const payload = JSON.parse(r.stdout);
+  assert.ok(payload.slots.bySlot.process.includes('docs/specs/SCHEMA.md'), JSON.stringify(payload.slots.bySlot.process));
+  assert.ok(payload.slots.bySlot.fact.includes('openapi.yaml'));
+  assert.ok(payload.slots.bySlot.fact.includes('schema.sql'));
+  assert.ok(payload.slots.bySlot.fact.includes('data.schema.json'));
+  assert.ok(payload.slots.bySlot.lesson.includes('incident.md'));
+  assert.deepEqual(payload.slots.unmatched, ['predict.md']);
 });
 
 test('doctor：process 积压按 git 提交日期算最旧', () => {
@@ -80,24 +106,27 @@ test('doctor：process 积压按 git 提交日期算最旧', () => {
   const r = runCli(DOCS, ['doctor', '--cwd', repo, '--json']);
   const payload = JSON.parse(r.stdout);
   assert.equal(payload.process.unintegrated, 1);
-  assert.ok(payload.process.oldestDays >= 44, JSON.stringify(payload.process));
+  assert.ok(payload.process.oldestDays >= 45, JSON.stringify(payload.process));
 });
 
-test('doctor：台账悬挂只算非 retired 的不存在路径', () => {
+test('doctor：台账只认 planned/deprecated/retired，路径归一化后判悬挂', () => {
   const repo = makeRepo();
   commitFiles(repo, {
     'AGENTS.md': '# rules\n',
     'STATE.md': '# state\n',
     'CHANGELOG.md': '# change\n',
     'docs/registry/docs.ledger.jsonl':
-      '{"path":"AGENTS.md","state":"active"}\n' +
+      '{"path":"AGENTS.md","state":"planned"}\n' +
+      '{"path":"./STATE.md","state":"planned"}\n' +
       '{"path":"docs/missing.md","state":"planned"}\n' +
-      '{"path":"gone.md","state":"retired"}\n',
+      '{"path":"gone.md","state":"retired"}\n' +
+      '{"path":"AGENTS.md","state":"active"}\n' +
+      'not-json\n',
   });
   const r = runCli(DOCS, ['doctor', '--cwd', repo, '--json']);
   const payload = JSON.parse(r.stdout);
-  assert.equal(payload.ledger.exceptions, 3);
-  assert.equal(payload.ledger.dangling, 1);
+  assert.equal(payload.ledger.exceptions, 6);
+  assert.equal(payload.ledger.dangling, 3);
 });
 
 test('doctor：只读，跑完工作树不变', () => {

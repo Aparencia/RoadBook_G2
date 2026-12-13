@@ -10,22 +10,35 @@ const SLOTS = ['rule', 'state', 'fact', 'judgment', 'lesson', 'process', 'histor
 
 const exact = (name) => (p) => p === name;
 const prefix = (pre) => (p) => p.startsWith(pre);
-const nameHas = (frag) => (p) => path.posix.basename(p).toUpperCase().includes(frag.toUpperCase());
+const token = (frag) => (p) => new RegExp(`(?:^|[^A-Za-z])${frag}(?=[^A-Za-z]|$)`).test(path.posix.basename(p));
 const ext = (e) => (p) => p.toLowerCase().endsWith(e);
 const baseRegex = (re) => (p) => re.test(path.posix.basename(p));
 
-const PATH_RULES = {
+// 先按生命周期路径判槽位，名称关键词只用于剩余文件；否则 docs/specs/SCHEMA.md 会被名称抢走。
+const STRUCT_RULES = {
   rule: [exact('AGENTS.md'), exact('CLAUDE.md'), exact('PROCESS.md'), prefix('.cursor/rules/')],
   state: [exact('STATE.md'), exact('PROGRESS.md'), exact('TODO.md'), exact('NOTES.md'), exact('IDEAS.md')],
-  fact: [prefix('docs/registry/'), nameHas('DICT'), nameHas('SCHEMA'), baseRegex(/^openapi\.ya?ml$/i), ext('.sql')],
+  fact: [prefix('docs/registry/')],
   judgment: [prefix('docs/decisions/'), prefix('docs/adr/'), prefix('docs/rfc/')],
-  lesson: [prefix('docs/lessons/'), nameHas('postmortem'), nameHas('incident')],
+  lesson: [prefix('docs/lessons/'), prefix('docs/postmortems/')],
   process: [prefix('docs/specs/'), prefix('docs/reviews/'), prefix('docs/plans/')],
   history: [exact('CHANGELOG.md'), prefix('docs/versions/'), prefix('docs/archive/')],
 };
 
+const NAME_RULES = {
+  fact: [
+    token('DICT'),
+    token('SCHEMA'),
+    baseRegex(/^openapi\.ya?ml$/i),
+    baseRegex(/\.schema\.json$/i),
+    ext('.sql'),
+  ],
+  lesson: [baseRegex(/postmortem/i), baseRegex(/incident/i)],
+};
+
 const PROCESS_PREFIXES = ['docs/specs/', 'docs/reviews/', 'docs/plans/'];
 const LEDGER_PATH = 'docs/registry/docs.ledger.jsonl';
+const ALLOWED_LEDGER_STATES = new Set(['planned', 'deprecated', 'retired']);
 
 const USAGE = `用法：
   node tools/docs.mjs doctor [--cwd <dir>] [--json]
@@ -51,16 +64,28 @@ function parseArgs(argv) {
   return out;
 }
 
+function nameMatch(p) {
+  for (const slot of Object.keys(NAME_RULES)) {
+    if (NAME_RULES[slot].some((match) => match(p))) return slot;
+  }
+  return null;
+}
+
 function isDoc(p) {
   const base = path.posix.basename(p);
-  return /\.md$/i.test(p) || base === 'package.json' || p.startsWith('docs/registry/');
+  return (
+    /\.md$/i.test(p) ||
+    base === 'package.json' ||
+    p.startsWith('docs/registry/') ||
+    nameMatch(p) !== null
+  );
 }
 
 function slotOf(p) {
   for (const slot of SLOTS) {
-    if (PATH_RULES[slot].some((match) => match(p))) return slot;
+    if (STRUCT_RULES[slot].some((match) => match(p))) return slot;
   }
-  return null;
+  return nameMatch(p);
 }
 
 function scanSlots(tracked) {
@@ -74,6 +99,10 @@ function scanSlots(tracked) {
   }
   const missing = SLOTS.filter((slot) => bySlot[slot].length === 0);
   return { total: SLOTS.length, covered: SLOTS.length - missing.length, missing, bySlot, unmatched };
+}
+
+function normalizeRel(p) {
+  return p.replace(/\\/g, '/').replace(/^\.\//, '');
 }
 
 function ledgerStats(root, trackedSet) {
@@ -95,8 +124,13 @@ function ledgerStats(root, trackedSet) {
       dangling += 1;
       continue;
     }
+    // 台账只记异常：planned / deprecated / retired；active 或缺状态都算坏行。
+    if (!ALLOWED_LEDGER_STATES.has(row.state)) {
+      dangling += 1;
+      continue;
+    }
     if (row.state === 'retired') continue;
-    if (!trackedSet.has(row.path)) dangling += 1;
+    if (!trackedSet.has(normalizeRel(row.path))) dangling += 1;
   }
   return { exceptions, dangling };
 }
@@ -128,9 +162,10 @@ function doctor(root) {
 function human(stats) {
   const missing = stats.slots.missing.length > 0 ? ` (missing: ${stats.slots.missing.join(', ')})` : '';
   const oldest = stats.process.oldestDays === null ? '-' : `${stats.process.oldestDays}d`;
+  const triggers = stats.triggers.status === 'n/a' ? 'n/a（无计数）' : String(stats.triggers.status);
   return [
     `slots:    ${stats.slots.covered}/${stats.slots.total} covered${missing}, unmatched ${stats.slots.unmatched.length}`,
-    'triggers: n/a（无计数）',
+    `triggers: ${triggers}`,
     `ledger:   ${stats.ledger.exceptions} exceptions, ${stats.ledger.dangling} dangling`,
     `process:  ${stats.process.unintegrated} unintegrated, oldest ${oldest}`,
   ].join('\n');

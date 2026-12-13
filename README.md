@@ -1,6 +1,6 @@
 # RoadBook 2G
 
-**状态**：**v0.1.0（2026-12-13）自用骨架已发布**，第二圈 R-002（docs doctor）开发中。七段循环骨架：规则、状态、门禁、想法池；`node tools/gate.mjs` 是"完成"的唯一入口，45 条契约测试。版本与回滚见 [CHANGELOG.md](<CHANGELOG.md>)。
+**状态**：**v0.1.0（2026-12-13）自用骨架已发布**，第二圈 R-002（docs doctor）审查中。七段循环骨架：规则、状态、门禁、想法池；`node tools/gate.mjs` 是"完成"的唯一入口，46 条契约测试。版本与回滚见 [CHANGELOG.md](<CHANGELOG.md>)。
 
 ## 这是什么
 
@@ -18,7 +18,7 @@ RoadBook 的第二代。目标不变——流程知识放磁盘、agent 按事�
 
 ## 门禁与回执
 
-`node tools/gate.mjs`：tests 用例数 > 0 且失败 0，全历史回执无红无黄；退出 0 才是"完成"。
+`node tools/gate.mjs`：tests 实际执行数（passed）> 0 且失败 0，全历史回执无红无黄；退出 0 才是"完成"。
 `tools/receipt.mjs` 是提交入口：`stage` 预演与暂存、`commit` 提交并回读、`verify` 审计历史、`show` 读单笔回执。设计见 [design/git-commit.md](<design/git-commit.md>)。
 
 ```
@@ -26,11 +26,11 @@ node tools/gate.mjs
 node tools/receipt.mjs verify --range e1f39e8..HEAD
 node tools/receipt.mjs stage --manifest .git/manifest.txt --dry-run
 node tools/receipt.mjs commit --expect-tree <stage 输出的树> --card R-001 --batch R-001.5 \
-  --type fix --scope gate --summary "一句话" --gate "gate=0;tests=38/38"
+  --type fix --scope gate --summary "一句话" --gate "gate=0;tests=46/46"
 node tools/receipt.mjs show --rev HEAD
 ```
 
-自检：`node --test tools/test/`（45 条，含负控）。
+自检：`node --test tools/test/`（46 条，含负控）。
 
 ## 文档体检
 
