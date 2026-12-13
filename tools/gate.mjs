@@ -14,9 +14,10 @@ const USAGE = `用法：
   node tools/gate.mjs [--cwd <dir>] [--json] [--skip-tests] [--test-dir <dir>]
 
 判据：
-  1. node --test tools/test/ 退出 0，且用例数 > 0、失败数 = 0
-  2. 全部提交回执合规（根提交单独校验 + 根之后的区间），黄也算不绿
+  1. node --test tools/test/ 退出 0，且实际执行数（passed）> 0、失败数 = 0
+  2. 全部提交回执五字段自洽（根提交单独校验 + 根之后的区间），黄也判红
 
+--skip-tests 仅供内部排查；发布读数不得使用。
 退出码：0 绿；1 红；2 环境或用法错误。`;
 
 class UsageError extends Error {}
@@ -59,12 +60,14 @@ function runTests(root, testDir) {
   const out = `${r.stdout ?? ''}${r.stderr ?? ''}`;
   const passed = count(out, /^\u2139 pass (\d+)$/m);
   const failed = count(out, /^\u2139 fail (\d+)$/m);
+  const skipped = count(out, /^\u2139 skipped (\d+)$/m);
   const total = count(out, /^\u2139 tests (\d+)$/m);
 
   let code = null;
   if (r.status !== 0) code = 'TESTS_FAILED';
-  else if (total === null) code = 'TESTS_UNPARSED';
+  else if (total === null || passed === null || failed === null) code = 'TESTS_UNPARSED';
   else if (total === 0) code = 'TESTS_EMPTY';
+  else if (passed === 0) code = 'TESTS_ALL_SKIPPED';
   else if (failed !== 0) code = 'TESTS_FAILED';
   const ok = code === null;
 
@@ -75,6 +78,7 @@ function runTests(root, testDir) {
     exit: r.status,
     passed,
     failed,
+    skippedCount: skipped,
     total,
     tail: ok ? '' : tailLines(out, 25),
   };
@@ -121,7 +125,7 @@ function runReceipts(root, head) {
     if (!r.payload || !r.payload.summary) {
       fatal = fatal ?? r.payload?.code ?? 'VERIFY_FAILED';
       red += 1;
-      problems.push({ sha: call.label, code: fatal, detail: r.payload?.message ?? r.stderr ?? 'verify 无输出' });
+      problems.push({ sha: call.label, level: 'red', code: fatal, detail: r.payload?.message ?? r.stderr ?? 'verify 无输出' });
       continue;
     }
     okCount += r.payload.summary.ok;
@@ -130,7 +134,9 @@ function runReceipts(root, head) {
     total += r.payload.summary.total;
     for (const c of r.payload.commits ?? []) {
       for (const p of c.problems ?? []) {
-        if (p.level === 'red') problems.push({ sha: c.short, code: p.code, detail: p.detail });
+        if (p.level === 'red' || p.level === 'warn') {
+          problems.push({ sha: c.short, level: p.level, code: p.code, detail: p.detail });
+        }
       }
     }
   }
@@ -188,9 +194,9 @@ export function main(argv) {
     return;
   }
 
-  const testDir = opts.testDir ? path.resolve(opts.testDir) : TEST_DIR;
+  const testDir = opts.testDir ? path.resolve(root, opts.testDir) : TEST_DIR;
   const tests = opts.skipTests
-    ? { ok: true, skipped: true, code: null, exit: null, passed: null, failed: null, total: null, tail: '' }
+    ? { ok: true, skipped: true, code: null, exit: null, passed: null, failed: null, skippedCount: null, total: null, tail: '' }
     : runTests(root, testDir);
   const receipts = runReceipts(root, head);
   const ok = tests.ok && receipts.ok;
@@ -205,7 +211,9 @@ export function main(argv) {
     `[${receipts.ok ? '绿' : '红'}] receipts ${receipts.okCount}/${receipts.total}` +
       `${receipts.warn ? `，黄 ${receipts.warn}` : ''}${receipts.red ? `，红 ${receipts.red}` : ''}`,
   );
-  for (const p of receipts.problems.slice(0, 20)) lines.push(`      红 ${p.code} ${p.sha ?? ''}：${p.detail}`);
+  for (const p of receipts.problems.slice(0, 20)) {
+    lines.push(`      ${p.level === 'warn' ? '黄' : '红'} ${p.code} ${p.sha ?? ''}：${p.detail}`);
+  }
   if (tests.tail) {
     lines.push('      tests 输出末 25 行：');
     for (const line of tests.tail.split(/\r?\n/)) lines.push(`      ${line}`);

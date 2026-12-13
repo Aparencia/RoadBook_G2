@@ -94,3 +94,46 @@ test('gate 负控：测试失败判红', () => {
   assert.ok(payload.tests.failed >= 1, JSON.stringify(payload.tests));
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('gate 负控：全跳过判红', () => {
+  const repo = makeRepo();
+  commitWithReceipt(repo);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rb-skip-'));
+  fs.writeFileSync(path.join(dir, 'skip.test.mjs'), "import test from 'node:test';\ntest.skip('skipped', () => {});\n");
+  const r = runCli(GATE, ['--cwd', repo, '--test-dir', dir, '--json']);
+  assert.equal(r.status, 1, r.stderr);
+  const payload = JSON.parse(r.stdout);
+  assert.equal(payload.ok, false);
+  assert.equal(payload.tests.code, 'TESTS_ALL_SKIPPED');
+  assert.equal(payload.tests.passed, 0);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('gate 负控：merge 回执只报黄也判红', () => {
+  const repo = makeRepo();
+  const rootSha = commitWithReceipt(repo, { file: 'a.txt' });
+  const branch = sh(repo, ['rev-parse', '--abbrev-ref', 'HEAD']).trim();
+  sh(repo, ['checkout', '-q', '-b', 'feature']);
+  commitWithReceipt(repo, { file: 'b.txt', batch: 'R-001.2', anchor: rootSha });
+  sh(repo, ['checkout', '-q', branch]);
+  commitWithReceipt(repo, { file: 'c.txt', batch: 'R-001.3', anchor: rootSha });
+  const message =
+    [
+      'Merge feature',
+      '',
+      'Roadbook-Card: R-001',
+      'Roadbook-Batch: R-001.4',
+      'Roadbook-Anchor: whatever',
+      'Roadbook-Scope-Sha: whatever',
+      'Roadbook-Gate: whatever',
+    ].join('\n') + '\n';
+  const msgFile = path.join(repo, '.git', 'merge-message.txt');
+  fs.writeFileSync(msgFile, message, 'utf8');
+  sh(repo, ['merge', '--no-ff', '-q', '-F', msgFile, 'feature']);
+  const r = runCli(GATE, ['--skip-tests', '--cwd', repo, '--json']);
+  assert.equal(r.status, 1, r.stderr);
+  const payload = JSON.parse(r.stdout);
+  assert.equal(payload.ok, false);
+  assert.equal(payload.receipts.warn, 1);
+  assert.equal(payload.receipts.red, 0);
+});
