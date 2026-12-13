@@ -1,5 +1,31 @@
 # CHANGELOG
 
+## [0.3.0] - 2026-12-14
+
+第三圈：圈迹数据层。骨架文件（`AGENTS.md` / `PROCESS.md` / `tools/gate.mjs` / 回执 schema）在 `v0.2.0..v0.3.0` 之间零改动；与 v0.2.0 连续两圈零改动，七段循环稳定条件成立。
+
+### 新增
+
+- `tools/trace.mjs` + `tools/lib/trace.mjs`：只读派生每圈七段证据、门禁读数与历史圈；终端按实际顺序，`--json` 给 DSH 左栏「圈迹」页同一份数据（R-003）
+- 10 条 trace 夹具：七段齐、缺 review、缺 tag、仅声明、状态行历史、实际顺序、未识别、只读、`--all` 摘要、当前圈回落；全库契约测试 46 → 56（R-003）
+
+### 变更
+
+- `README.md` 增圈迹用法与 `--json` 数据契约；STATE 同步（R-003）
+- `IDEAS.md`「圈迹」行 active → done（R-003）
+
+### 审查
+
+- 独立子代理两轮（新上下文、非作者、只读）：首轮 M1 只读双快照等；复检 must-fix 0，M1 负控真红、还原全绿。
+- 审查单随发布整合删除：`git show 061af8a:docs/reviews/R-003.md`。
+- S6（R-003.4 改裁决区「下一步」缺人裁记录）由用户 2026-12-14 追认，随本笔记录。
+
+### 回滚
+
+- 从 v0.3.0 回到 v0.2.0：`git revert --no-commit v0.2.0..v0.3.0`，检查后提交。
+- 只读回看：`git checkout v0.2.0`。
+- 发布提交见 tag `v0.3.0` 的注解（含提交哈希）。
+
 ## [0.2.0] - 2026-12-13
 
 第二圈：docs doctor 只读面。骨架文件（`AGENTS.md` / `PROCESS.md` / `tools/gate.mjs` / 回执 schema）在 `v0.1.0..v0.2.0` 之间零改动。
