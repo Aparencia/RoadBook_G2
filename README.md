@@ -1,6 +1,6 @@
 # RoadBook 2G
 
-**状态**：**v0.1.0（2026-12-13）自用骨架已发布**，第二圈 R-002（docs doctor）审查中。七段循环骨架：规则、状态、门禁、想法池；`node tools/gate.mjs` 是"完成"的唯一入口，46 条契约测试。版本与回滚见 [CHANGELOG.md](<CHANGELOG.md>)。
+**状态**：**v0.2.0（2026-12-13）已发布**：v0.1.0 骨架 + v0.2.0 docs doctor；第二圈骨架文件零改动。`node tools/gate.mjs` 是"完成"的唯一入口，46 条契约测试。版本与回滚见 [CHANGELOG.md](<CHANGELOG.md>)。
 
 ## 这是什么
 
