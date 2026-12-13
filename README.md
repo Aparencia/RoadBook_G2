@@ -43,7 +43,7 @@ node tools/receipt.mjs show --rev HEAD
 - [`design/git-commit.md`](<design/git-commit.md>) —— 提交面（stage / commit）的设计与接口契约
 - [`design/docs.md`](<design/docs.md>) —— 项目文档管理：七槽位、认领制、tag 即整合证明
 - [`tools/`](<tools/>) —— 回执工具、gate 与契约测试
-- [`docs/specs/`](<docs/specs/>)、[`docs/reviews/`](<docs/reviews/>) —— 当前圈的过程文档，发布前整合删除
+- `docs/specs/`、`docs/reviews/` —— 当前圈的过程文档，发布前整合删除
 - [`docs/refactor/REFACTOR_2026-12-09_roadbook-2g.md`](<docs/refactor/REFACTOR_2026-12-09_roadbook-2g.md>) —— 重建计划与批次
 
 ## 当前没有的东西

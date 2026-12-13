@@ -65,7 +65,7 @@ findings 写法：`file:line | must|should|nit | 一句话`。must-fix 必须为
 ## 发布清点（六条全过才打 tag）
 
 1. 干净副本 gate 退出 0。
-2. gate 在发布提交前复跑为绿，读数贴进发布报告。
+2. gate 在发布提交前复跑为绿（不得用 `--skip-tests`），读数贴进发布报告。
 3. CHANGELOG 有本节，逐条带 R 号，含回滚命令与本版提交哈希。
 4. 决策与教训已上移；`docs/specs`、`docs/reviews` 为空；删除与打 tag 同一笔。
 5. 注解 tag 指向发布提交；发布后 `git bundle` 全量备份并 `git bundle verify`。
