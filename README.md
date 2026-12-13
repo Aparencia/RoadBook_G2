@@ -1,6 +1,6 @@
 # RoadBook 2G
 
-**状态**：**v0.1.0（2026-12-13）自用骨架已发布**。七段循环骨架：规则、状态、门禁、想法池；`node tools/gate.mjs` 是"完成"的唯一入口，40 条契约测试。版本与回滚见 [CHANGELOG.md](<CHANGELOG.md>)。
+**状态**：**v0.1.0（2026-12-13）自用骨架已发布**，第二圈 R-002（docs doctor）开发中。七段循环骨架：规则、状态、门禁、想法池；`node tools/gate.mjs` 是"完成"的唯一入口，45 条契约测试。版本与回滚见 [CHANGELOG.md](<CHANGELOG.md>)。
 
 ## 这是什么
 
@@ -30,7 +30,11 @@ node tools/receipt.mjs commit --expect-tree <stage 输出的树> --card R-001 --
 node tools/receipt.mjs show --rev HEAD
 ```
 
-自检：`node --test tools/test/`（38 条，含负控）。
+自检：`node --test tools/test/`（45 条，含负控）。
+
+## 文档体检
+
+`node tools/docs.mjs doctor`：只读四行——槽位覆盖与未归类、触发器（本圈 `n/a`）、台账悬挂、process 积压。`--json` 给同一份数据。
 
 ## 七段循环
 
