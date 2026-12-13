@@ -1,0 +1,178 @@
+#!/usr/bin/env node
+// tools/docs.mjs · 文档体检只读面（docs doctor）
+// 设计见 design/docs.md §10。四行输出，红不红都跑；不写盘、不改索引。
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { git, gitZ, repoRoot } from './lib/git.mjs';
+
+const SLOTS = ['rule', 'state', 'fact', 'judgment', 'lesson', 'process', 'history'];
+
+const exact = (name) => (p) => p === name;
+const prefix = (pre) => (p) => p.startsWith(pre);
+const nameHas = (frag) => (p) => path.posix.basename(p).toUpperCase().includes(frag.toUpperCase());
+const ext = (e) => (p) => p.toLowerCase().endsWith(e);
+const baseRegex = (re) => (p) => re.test(path.posix.basename(p));
+
+const PATH_RULES = {
+  rule: [exact('AGENTS.md'), exact('CLAUDE.md'), exact('PROCESS.md'), prefix('.cursor/rules/')],
+  state: [exact('STATE.md'), exact('PROGRESS.md'), exact('TODO.md'), exact('NOTES.md'), exact('IDEAS.md')],
+  fact: [prefix('docs/registry/'), nameHas('DICT'), nameHas('SCHEMA'), baseRegex(/^openapi\.ya?ml$/i), ext('.sql')],
+  judgment: [prefix('docs/decisions/'), prefix('docs/adr/'), prefix('docs/rfc/')],
+  lesson: [prefix('docs/lessons/'), nameHas('postmortem'), nameHas('incident')],
+  process: [prefix('docs/specs/'), prefix('docs/reviews/'), prefix('docs/plans/')],
+  history: [exact('CHANGELOG.md'), prefix('docs/versions/'), prefix('docs/archive/')],
+};
+
+const PROCESS_PREFIXES = ['docs/specs/', 'docs/reviews/', 'docs/plans/'];
+const LEDGER_PATH = 'docs/registry/docs.ledger.jsonl';
+
+const USAGE = `用法：
+  node tools/docs.mjs doctor [--cwd <dir>] [--json]
+
+只读输出四行：slots / triggers / ledger / process。
+退出码：0 报告完成；2 环境或用法错误。`;
+
+class UsageError extends Error {}
+
+function parseArgs(argv) {
+  const out = { command: null, cwd: null, json: false, help: false };
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '--json') out.json = true;
+    else if (arg === '--help' || arg === '-h') out.help = true;
+    else if (arg === '--cwd') {
+      const value = argv[++i];
+      if (value === undefined) throw new UsageError('--cwd 缺值');
+      out.cwd = value;
+    } else if (!arg.startsWith('-') && out.command === null) out.command = arg;
+    else throw new UsageError(`未知参数：${arg}`);
+  }
+  return out;
+}
+
+function isDoc(p) {
+  const base = path.posix.basename(p);
+  return /\.md$/i.test(p) || base === 'package.json' || p.startsWith('docs/registry/');
+}
+
+function slotOf(p) {
+  for (const slot of SLOTS) {
+    if (PATH_RULES[slot].some((match) => match(p))) return slot;
+  }
+  return null;
+}
+
+function scanSlots(tracked) {
+  const docs = tracked.filter(isDoc);
+  const bySlot = Object.fromEntries(SLOTS.map((slot) => [slot, []]));
+  const unmatched = [];
+  for (const file of docs) {
+    const slot = slotOf(file);
+    if (slot) bySlot[slot].push(file);
+    else unmatched.push(file);
+  }
+  const missing = SLOTS.filter((slot) => bySlot[slot].length === 0);
+  return { total: SLOTS.length, covered: SLOTS.length - missing.length, missing, bySlot, unmatched };
+}
+
+function ledgerStats(root, trackedSet) {
+  const abs = path.join(root, LEDGER_PATH);
+  if (!fs.existsSync(abs)) return { exceptions: 0, dangling: 0 };
+  let exceptions = 0;
+  let dangling = 0;
+  for (const line of fs.readFileSync(abs, 'utf8').split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    exceptions += 1;
+    let row = null;
+    try {
+      row = JSON.parse(line);
+    } catch {
+      dangling += 1;
+      continue;
+    }
+    if (!row || typeof row.path !== 'string') {
+      dangling += 1;
+      continue;
+    }
+    if (row.state === 'retired') continue;
+    if (!trackedSet.has(row.path)) dangling += 1;
+  }
+  return { exceptions, dangling };
+}
+
+function processStats(root, tracked) {
+  const files = tracked.filter((p) => PROCESS_PREFIXES.some((pre) => p.startsWith(pre)));
+  let oldestDays = null;
+  for (const file of files) {
+    const r = git(['log', '-1', '--format=%ct', '--', file], { cwd: root });
+    const ts = Number(r.out.trim());
+    if (!Number.isFinite(ts) || ts <= 0) continue;
+    const days = Math.max(0, Math.floor((Date.now() / 1000 - ts) / 86400));
+    if (oldestDays === null || days > oldestDays) oldestDays = days;
+  }
+  return { unintegrated: files.length, oldestDays };
+}
+
+function doctor(root) {
+  const tracked = gitZ(['ls-files', '-z'], { cwd: root }).parts;
+  const slots = scanSlots(tracked);
+  return {
+    slots,
+    triggers: { status: 'n/a' },
+    ledger: ledgerStats(root, new Set(tracked)),
+    process: processStats(root, tracked),
+  };
+}
+
+function human(stats) {
+  const missing = stats.slots.missing.length > 0 ? ` (missing: ${stats.slots.missing.join(', ')})` : '';
+  const oldest = stats.process.oldestDays === null ? '-' : `${stats.process.oldestDays}d`;
+  return [
+    `slots:    ${stats.slots.covered}/${stats.slots.total} covered${missing}, unmatched ${stats.slots.unmatched.length}`,
+    'triggers: n/a（无计数）',
+    `ledger:   ${stats.ledger.exceptions} exceptions, ${stats.ledger.dangling} dangling`,
+    `process:  ${stats.process.unintegrated} unintegrated, oldest ${oldest}`,
+  ].join('\n');
+}
+
+function finish(json, payload, text, code) {
+  if (json) process.stdout.write(JSON.stringify(payload) + '\n');
+  else process.stdout.write(`${text}\n`);
+  process.exitCode = code;
+}
+
+export function main(argv) {
+  let opts;
+  try {
+    opts = parseArgs(argv);
+  } catch (err) {
+    if (!(err instanceof UsageError)) throw err;
+    process.stderr.write(`${err.message}\n\n${USAGE}\n`);
+    process.exitCode = 2;
+    return;
+  }
+  if (opts.help) {
+    process.stdout.write(`${USAGE}\n`);
+    return;
+  }
+  if (opts.command !== 'doctor') {
+    process.stderr.write(`未知子命令：${opts.command ?? '(空)'}\n\n${USAGE}\n`);
+    process.exitCode = 2;
+    return;
+  }
+
+  const cwd = opts.cwd ? path.resolve(opts.cwd) : process.cwd();
+  const root = repoRoot(cwd);
+  if (!root) {
+    finish(opts.json, { ok: false, code: 'NOT_A_REPO', message: `${cwd} 不在 git 工作树里` }, `[红] NOT_A_REPO：${cwd} 不在 git 工作树里`, 2);
+    return;
+  }
+
+  const stats = doctor(root);
+  const payload = { ok: true, command: 'doctor', cwd: root, ...stats };
+  finish(opts.json, payload, human(stats), 0);
+}
+
+const invokedDirectly = process.argv[1] ? path.resolve(process.argv[1]) === fileURLToPath(import.meta.url) : false;
+if (invokedDirectly) main(process.argv.slice(2));
