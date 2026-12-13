@@ -2,7 +2,7 @@
 
 > 2026-12-10 · 2G 设计稿 · 待确认 ｜ 2026-12-11 修订：槽位表改数据、覆盖表换键、索引拆派生与台账 ｜ 关联：[git-files.md](<git-files.md>)、[2G 重建计划](../docs/refactor/REFACTOR_2026-12-09_roadbook-2g.md)
 > 范围：RoadBook 自身仓库（self）与它指导的项目（target）两档的**项目文档**。不含「约束 AI 的文档」（规则层，另稿）。
-> 2026-12-13 注：R-001 起 `process` 槽位已启用（需求单 / 审查单），发布时与 tag 同笔删除；本文 §2 的 `process: off` 与 §8 的删除前置条件按 [PROCESS.md](../PROCESS.md)「发布清点」执行，待下次修订同步。
+> 2026-12-13 注：R-001 起 `process` 槽位已启用（需求单 / 审查单），发布时与 tag 同笔删除；本文 §2 的 `process: off` 与 §8 的删除前置条件按 [PROCESS.md](../PROCESS.md)「发布清点」执行，待下次修订同步。2G 自身把 `PROCESS.md` 归 `rule`、`IDEAS.md` 归 `state`、`docs/postmortems/` 归 `lesson`；台账状态只认 `planned` / `deprecated` / `retired`，`expires` / `replacedBy` 是字段。
 
 ## 0. 一句话
 

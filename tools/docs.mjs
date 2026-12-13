@@ -13,6 +13,7 @@ const prefix = (pre) => (p) => p.startsWith(pre);
 const token = (frag) => (p) => new RegExp(`(?:^|[^A-Za-z])${frag}(?=[^A-Za-z]|$)`).test(path.posix.basename(p));
 const ext = (e) => (p) => p.toLowerCase().endsWith(e);
 const baseRegex = (re) => (p) => re.test(path.posix.basename(p));
+const wordRegex = (words) => (p) => new RegExp(`(?:^|[^A-Za-z])(?:${words})(?=[^A-Za-z]|$)`, 'i').test(path.posix.basename(p));
 
 // 先按生命周期路径判槽位，名称关键词只用于剩余文件；否则 docs/specs/SCHEMA.md 会被名称抢走。
 const STRUCT_RULES = {
@@ -33,7 +34,7 @@ const NAME_RULES = {
     baseRegex(/\.schema\.json$/i),
     ext('.sql'),
   ],
-  lesson: [baseRegex(/postmortem/i), baseRegex(/incident/i)],
+  lesson: [wordRegex('postmortem|incident')],
 };
 
 const PROCESS_PREFIXES = ['docs/specs/', 'docs/reviews/', 'docs/plans/'];
@@ -139,10 +140,13 @@ function processStats(root, tracked) {
   const files = tracked.filter((p) => PROCESS_PREFIXES.some((pre) => p.startsWith(pre)));
   let oldestDays = null;
   for (const file of files) {
-    const r = git(['log', '-1', '--format=%ct', '--', file], { cwd: root });
-    const ts = Number(r.out.trim());
-    if (!Number.isFinite(ts) || ts <= 0) continue;
-    const days = Math.max(0, Math.floor((Date.now() / 1000 - ts) / 86400));
+    const r = git(['log', '--diff-filter=A', '--format=%ct', '--', file], { cwd: root });
+    const stamps = r.out
+      .split(/\r?\n/)
+      .map((line) => Number(line.trim()))
+      .filter((n) => Number.isFinite(n) && n > 0);
+    if (stamps.length === 0) continue;
+    const days = Math.max(0, Math.floor((Date.now() / 1000 - Math.min(...stamps)) / 86400));
     if (oldestDays === null || days > oldestDays) oldestDays = days;
   }
   return { unintegrated: files.length, oldestDays };

@@ -78,6 +78,7 @@ test('doctor：路径前缀优先于名称关键词，fact 配置进入扫描', 
     'schema.sql': 'create table t(id int);\n',
     'data.schema.json': '{}\n',
     'incident.md': '# incident\n',
+    'coincident.md': '# coincident\n',
   });
   const r = runCli(DOCS, ['doctor', '--cwd', repo, '--json']);
   const payload = JSON.parse(r.stdout);
@@ -86,10 +87,10 @@ test('doctor：路径前缀优先于名称关键词，fact 配置进入扫描', 
   assert.ok(payload.slots.bySlot.fact.includes('schema.sql'));
   assert.ok(payload.slots.bySlot.fact.includes('data.schema.json'));
   assert.ok(payload.slots.bySlot.lesson.includes('incident.md'));
-  assert.deepEqual(payload.slots.unmatched, ['predict.md']);
+  assert.deepEqual([...payload.slots.unmatched].sort(), ['coincident.md', 'predict.md']);
 });
 
-test('doctor：process 积压按 git 提交日期算最旧', () => {
+test('doctor：process 积压按首次提交日期算最旧，编辑不会变新', () => {
   const repo = makeRepo();
   const old = new Date(Date.now() - 45 * 86_400_000).toISOString();
   commitFiles(
@@ -103,6 +104,9 @@ test('doctor：process 积压按 git 提交日期算最旧', () => {
     'old spec',
     old,
   );
+  writeFile(repo, 'docs/specs/old.md', '# old edited\n');
+  sh(repo, ['add', '--', 'docs/specs/old.md']);
+  sh(repo, ['commit', '-q', '-m', 'edit old spec']);
   const r = runCli(DOCS, ['doctor', '--cwd', repo, '--json']);
   const payload = JSON.parse(r.stdout);
   assert.equal(payload.process.unintegrated, 1);
@@ -118,6 +122,7 @@ test('doctor：台账只认 planned/deprecated/retired，路径归一化后判�
     'docs/registry/docs.ledger.jsonl':
       '{"path":"AGENTS.md","state":"planned"}\n' +
       '{"path":"./STATE.md","state":"planned"}\n' +
+      '{"path":"STATE.md","state":"deprecated","replacedBy":"STATE.md"}\n' +
       '{"path":"docs/missing.md","state":"planned"}\n' +
       '{"path":"gone.md","state":"retired"}\n' +
       '{"path":"AGENTS.md","state":"active"}\n' +
@@ -125,7 +130,7 @@ test('doctor：台账只认 planned/deprecated/retired，路径归一化后判�
   });
   const r = runCli(DOCS, ['doctor', '--cwd', repo, '--json']);
   const payload = JSON.parse(r.stdout);
-  assert.equal(payload.ledger.exceptions, 6);
+  assert.equal(payload.ledger.exceptions, 7);
   assert.equal(payload.ledger.dangling, 3);
 });
 
