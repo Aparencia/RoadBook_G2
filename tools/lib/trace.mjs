@@ -170,16 +170,42 @@ function readSpec(root, card) {
 
 function readReview(root, card) {
   const path = `docs/reviews/${card}.md`;
-  const r = git(['log', '--reverse', '--format=%H', '--diff-filter=A', '--', path], { cwd: root });
-  const addSha = r.out.split(/\r?\n/).filter(Boolean)[0] || null;
-  const text = addSha ? showFile(root, addSha, path) : null;
+  const log = git(['log', '--reverse', '--format=%H', '--', path], { cwd: root });
+  const shas = log.out.split(/\r?\n/).filter(Boolean);
+  const addLog = git(['log', '--reverse', '--format=%H', '--diff-filter=A', '--', path], {
+    cwd: root,
+  });
+  const addSha = addLog.out.split(/\r?\n/).filter(Boolean)[0] || null;
+
+  // 审查单可能在 add 之后被修订；标题以最后一版为准。
+  let latestSha = null;
+  let text = null;
+  for (const sha of shas) {
+    const candidate = showFile(root, sha, path);
+    if (candidate !== null) {
+      latestSha = sha;
+      text = candidate;
+    }
+  }
+  if (text === null && addSha) {
+    latestSha = addSha;
+    text = showFile(root, addSha, path);
+  }
   const headings = text
     ? text
         .split(/\r?\n/)
         .filter((line) => /^##\s+/.test(line))
         .map((line) => line.replace(/^##\s+/, '').trim())
     : [];
-  return { path, addSha, addShort: shortOf(addSha), text, headings };
+  return {
+    path,
+    addSha,
+    addShort: shortOf(addSha),
+    latestSha,
+    latestShort: shortOf(latestSha),
+    text,
+    headings,
+  };
 }
 
 function findIdea(root, spec) {
@@ -213,6 +239,21 @@ function findBuild(group) {
   return group.find((commit) => /^\S+\s+(feat|fix|test)\b/.test(commit.subject)) ?? null;
 }
 
+/** 取 STATE 某个顶层字段（`- 标题：`）到下一个顶层字段之间的行。 */
+function sectionLines(text, heading) {
+  const lines = text.split(/\r?\n/);
+  const pattern = new RegExp(`^-\\s*${heading}[:：]`);
+  const start = lines.findIndex((line) => pattern.test(line.trim()));
+  if (start < 0) return [];
+  const out = [];
+  for (let i = start + 1; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (/^-\s*\S/.test(line) && !/^\s/.test(line)) break;
+    out.push(line);
+  }
+  return out;
+}
+
 function findLaunch(root, group, tag) {
   if (!tag) return null;
   const index = group.findIndex((commit) => commit.sha === tag.commit);
@@ -220,8 +261,7 @@ function findLaunch(root, group, tag) {
   for (const commit of after) {
     const text = showFile(root, commit.sha, 'STATE.md');
     if (!text) continue;
-    const line = text
-      .split(/\r?\n/)
+    const line = sectionLines(text, '最近完成')
       .map((row) => row.trim())
       .find((row) => /干净副本/.test(row));
     if (line) return { short: commit.short, time: commit.time, line };
@@ -320,9 +360,7 @@ function buildSegments(root, card, group, spec, review, build, version, launch, 
   const idea = findIdea(root, spec);
   const history = formatStatusHistory(spec.statuses);
   const buildGate = build ? gateOf(build) : null;
-  const reviewHead = review.headings.length
-    ? `「${trunc(review.headings.join(' · '), 90)}」`
-    : '';
+  const reviewHead = review.headings.length ? `「${review.headings.join(' · ')}」` : '';
 
   const items = [
     {
@@ -357,7 +395,7 @@ function buildSegments(root, card, group, spec, review, build, version, launch, 
       key: 'review',
       state: review.addSha ? 'artifact' : 'missing',
       artifact: review.addSha
-        ? `docs/reviews/${card}.md @${review.addShort}${reviewHead}`
+        ? `docs/reviews/${card}.md @${review.latestShort ?? review.addShort}${reviewHead}`
         : null,
       at: review.addShort ?? null,
       _time: review.addSha ? timeOf(group, review.addSha) : null,

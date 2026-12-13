@@ -1,7 +1,7 @@
 // tools/test/trace.test.mjs · 圈迹派生与页面契约
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -39,7 +39,12 @@ function commit(repo, files, subject, date, card = null, batch = null, gate = nu
   return headSha(repo);
 }
 
-function stateText({ current = '无', next = '待意图', done = ['2026-12-13 · base'] } = {}) {
+function stateText({
+  current = '无',
+  next = '待意图',
+  notes = [],
+  done = ['2026-12-13 · base'],
+} = {}) {
   const lines = [
     '# STATE.md',
     '',
@@ -51,6 +56,9 @@ function stateText({ current = '无', next = '待意图', done = ['2026-12-13 ·
     '- 锚点：v0.0.0',
     '',
     '## 记录区（agent）',
+    '',
+    '- 未决：',
+    ...(notes.length > 0 ? notes.map((line) => `  - ${line}`) : ['  - 无']),
     '',
     '- 最近完成：',
     ...done.map((line) => `  - ${line}`),
@@ -140,6 +148,18 @@ function cycleRepo() {
   commit(
     repo,
     {
+      'docs/reviews/R-001.md':
+        '# R-001 审查\n\n## 首轮：不通过（must-fix 2）\n\n## 复检：修订标题\n\n## 最终结论\n',
+    },
+    'R-001.4b docs(review): revise',
+    '2026-12-13T10:25:00+0800',
+    'R-001',
+    'R-001.4b',
+    'gate=0;tests=36/36;receipts=5/5',
+  );
+  commit(
+    repo,
+    {
       'CHANGELOG.md': '# CHANGELOG\n\n## [0.1.0] - 2026-12-13\n\n- 首版\n',
       'docs/specs/R-001.md': null,
       'docs/reviews/R-001.md': null,
@@ -157,6 +177,7 @@ function cycleRepo() {
       'STATE.md': stateText({
         current: '无',
         next: 'R-002 需求单',
+        notes: ['2026-12-13 · 干净副本待复核（旧行，不应被 ⑤ 引用）'],
         done: ['2026-12-13 · R-001.6：发布后证据（干净副本 gate 36/36）'],
       }),
     },
@@ -199,7 +220,7 @@ function cycleRepo() {
   );
   commit(
     repo,
-    { 'tools/y.mjs': 'export const y = 1\n' },
+    { 'tools/y.mjs': 'export const y = 1\n', 'AGENTS.md': '# AGENTS\n\n- 骨架调整\n' },
     'R-002.4 feat(tool): build',
     '2026-12-13T11:06:00+0800',
     'R-002',
@@ -265,7 +286,7 @@ function cycleRepo() {
   // R-004：需求单没有状态行与来源，验证「未识别」
   commit(
     repo,
-    { 'docs/specs/R-004.md': '# R-004 未识别\n\n## 验收\n\n1. 一条\n' },
+    { 'docs/specs/R-004.md': '# R-004 无状态需求单\n\n## 验收\n\n1. 一条\n' },
     'R-004.1 docs(loop): spec',
     '2026-12-13T13:00:00+0800',
     'R-004',
@@ -309,6 +330,9 @@ test('R-001：七段齐、实际顺序 ⑥ 在 ⑤ 前、只读契约', () => {
   assert.equal(byKey.release.state, 'declared');
   assert.equal(byKey.version.state, 'artifact');
   assert.equal(byKey.review.state, 'artifact');
+  assert.match(byKey.review.artifact, /复检：修订标题/);
+  assert.match(byKey.release.artifact, /发布后证据/);
+  assert.doesNotMatch(byKey.release.artifact, /待复核/);
   assert.ok(byKey.version.order < byKey.release.order);
   assert.equal(data.gate.tests.passed, 36);
   assert.equal(data.gate.tests.total, 36);
@@ -332,9 +356,14 @@ test('R-002：缺 review、仅声明上线、状态行历史', () => {
   assert.ok(byKey.version.order < byKey.release.order);
 
   const requirement = byKey.requirement.artifact;
-  assert.match(requirement, /approved\("继续"\)/);
-  assert.match(requirement, /draft/);
-  assert.match(requirement, /approved\("批"\)/);
+  const specShas = sh(REPO, ['log', '--reverse', '--format=%h', '--', 'docs/specs/R-002.md'])
+    .trim()
+    .split(/\r?\n/);
+  assert.ok(requirement.includes(`${specShas[0]} approved("继续")`), requirement);
+  assert.ok(requirement.includes(`${specShas[1]} draft`), requirement);
+  assert.ok(requirement.includes(`${specShas[2]} approved("批")`), requirement);
+  const positions = specShas.slice(0, 3).map((sha) => requirement.indexOf(sha));
+  assert.ok(positions[0] < positions[1] && positions[1] < positions[2], requirement);
 
   assert.deepEqual(data.history.map((row) => row.id), ['R-001']);
 });
@@ -353,7 +382,7 @@ test('R-004：缺状态行与来源写「未识别」，不猜', () => {
   const byKey = Object.fromEntries(data.segments.map((segment) => [segment.key, segment]));
   assert.equal(byKey.idea.state, 'missing');
   assert.match(byKey.requirement.artifact, /未识别/);
-  assert.equal(data.round.title, '未识别');
+  assert.equal(data.round.title, '无状态需求单');
 });
 
 test('--all：跨圈摘要、tag、骨架 diff', () => {
@@ -364,7 +393,7 @@ test('--all：跨圈摘要、tag、骨架 diff', () => {
   }
   assert.match(result.stdout, /v0\.1\.0/);
   assert.match(result.stdout, /v0\.2\.0/);
-  assert.match(result.stdout, /0 文件/);
+  assert.match(result.stdout, /1 文件/);
 
   const { status, data } = traceJson(REPO, ['--all']);
   assert.equal(status, 0);
@@ -372,7 +401,13 @@ test('--all：跨圈摘要、tag、骨架 diff', () => {
   assert.ok(Array.isArray(data.rounds));
   assert.ok(data.rounds.length >= 4);
   const r002 = data.rounds.find((round) => round.id === 'R-002');
-  assert.equal(r002.skeleton.files, 0);
+  assert.equal(r002.batches, 6);
+  assert.ok(r002.durationMinutes > 0);
+  assert.equal(r002.gateStart, '40/40');
+  assert.equal(r002.gateEnd, '46/46');
+  assert.equal(r002.skeleton.files, 1);
+  const r001 = data.rounds.find((round) => round.id === 'R-001');
+  assert.equal(r001.skeleton, null);
 });
 
 test('无参取 STATE 当前需求；--json 一行', () => {
@@ -384,6 +419,19 @@ test('无参取 STATE 当前需求；--json 一行', () => {
   assert.equal(data.round.id, 'R-004');
 });
 
+test('无参：STATE 当前需求取不到时取最新一圈', () => {
+  const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'rbt-fallback-'));
+  fs.cpSync(REPO, copy, { recursive: true });
+  commit(
+    copy,
+    { 'STATE.md': stateText({ current: '无', next: '待意图' }) },
+    'state: no current',
+    '2026-12-13T14:00:00+0800',
+  );
+  const { data } = traceJson(copy);
+  assert.equal(data.round.id, 'R-004');
+});
+
 test('未知圈退出 1；运行前后工作树不变', () => {
   const before = sh(REPO, ['status', '--porcelain']);
   const { status, data } = traceJson(REPO, ['--cycle', 'R-999']);
@@ -392,6 +440,23 @@ test('未知圈退出 1；运行前后工作树不变', () => {
   assert.equal(data.code, 'CYCLE_NOT_FOUND');
   const after = sh(REPO, ['status', '--porcelain']);
   assert.equal(after, before);
+});
+
+test('只读：全新仓库 + 独立 cwd，双快照都不变', () => {
+  const fresh = fs.mkdtempSync(path.join(os.tmpdir(), 'rbt-fresh-'));
+  fs.cpSync(REPO, fresh, { recursive: true });
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'rbt-cwd-'));
+  const repoBefore = sh(fresh, ['status', '--porcelain']);
+  const scratchBefore = fs.readdirSync(scratch).sort();
+  const run = spawnSync(process.execPath, [TRACE, '--cwd', fresh, '--json'], {
+    cwd: scratch,
+    encoding: 'utf8',
+  });
+  assert.equal(run.status, 0, run.stderr);
+  const repoAfter = sh(fresh, ['status', '--porcelain']);
+  const scratchAfter = fs.readdirSync(scratch).sort();
+  assert.equal(repoAfter, repoBefore);
+  assert.deepEqual(scratchAfter, scratchBefore);
 });
 
 test('不是仓库退出 2；没有 R 圈时 round 为 null', () => {
