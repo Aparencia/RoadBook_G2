@@ -18,6 +18,19 @@ function escapeRe(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+/** 版本号按完整 token 命中，避免 v1.0.0 命中 v1.0.0-rc1 */
+function containsVersion(text, version) {
+  let from = 0;
+  while (true) {
+    const i = text.indexOf(version, from);
+    if (i < 0) return false;
+    const before = i > 0 ? text[i - 1] : '';
+    const after = text[i + version.length] ?? '';
+    if (!/[A-Za-z0-9_.-]/.test(before) && !/[A-Za-z0-9_.-]/.test(after)) return true;
+    from = i + 1;
+  }
+}
+
 function checkTag(root, tag) {
   const type = git(['cat-file', '-t', `refs/tags/${tag}`], { cwd: root });
   if (type.code !== 0) return { ...fail('tag', `不存在：${tag}`), releaseCommit: null, card: null };
@@ -103,8 +116,8 @@ function checkState(root, tag) {
   const version = tag.startsWith('v') ? tag : `v${tag}`;
   const versionMatch = /^-\s*版本：\s*(.+)$/m.exec(text);
   const anchorMatch = /^-\s*锚点：\s*(.+)$/m.exec(text);
-  if (!versionMatch || !versionMatch[1].includes(version)) return fail('state', `「版本」不含 ${version}`);
-  if (!anchorMatch || !anchorMatch[1].includes(version)) return fail('state', `「锚点」不含 ${version}`);
+  if (!versionMatch || !containsVersion(versionMatch[1], version)) return fail('state', `「版本」不含 ${version}`);
+  if (!anchorMatch || !containsVersion(anchorMatch[1], version)) return fail('state', `「锚点」不含 ${version}`);
 
   return pass('state', `下一步 ${next}；版本/锚点 ${version}`);
 }
@@ -118,7 +131,11 @@ function checkBundle(root, tag, bundle) {
 
   const heads = git(['bundle', 'list-heads', bundle], { cwd: root });
   if (heads.code !== 0) return fail('bundle', `list-heads 失败：${(heads.err || heads.out).trim()}`);
-  if (!heads.out.includes(`refs/tags/${tag}`)) return fail('bundle', `不含 refs/tags/${tag}`);
+  const refs = heads.out
+    .split(/\r?\n/)
+    .map((line) => line.trim().split(/\s+/).pop())
+    .filter(Boolean);
+  if (!refs.includes(`refs/tags/${tag}`)) return fail('bundle', `不含 refs/tags/${tag}`);
 
   return pass('bundle', `verify ok；refs/tags/${tag}`);
 }

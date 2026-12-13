@@ -23,13 +23,14 @@
 - 骨架改动（自 v0.1.0 起）：0（第四圈；R-004 待发布后核）
 - 槽位：rule / state / fact / judgment / lesson / process / history（process 已开；fact、lesson 暂无文件）
 - 未决：
-  1. R-004 建设完成（gate 66/66；10 条夹具）；审查/发布未完成；裁决区「下一步」待发布审批一并更新（本轮未代改）。
+  1. R-004 审查：must-fix 2 已修（A9 只读快照负控、A10 缺节夹具；bundle 精确 ref）；待 reviewer 复检；S1 裁决区「下一步」待人裁。
   2. 回滚演练通过：`git revert --no-commit v0.2.0..v0.3.0` exit 0，7 个文件，重置后干净。
   3. 备份：`.git/backups/roadbook-2g-v0.3.0.bundle`（`git bundle verify` 通过，含三个 tag；本地非异地）。
   4. 连续两圈骨架零改动已达成（R-002、R-003）；R-004 若再零改动，稳定继续。
   5. v0.3.0 tag 的 doctor 读数为 4/7：process 按整合规则为空，fact/lesson 本就缺；unmatched 5。
   6. 人验收：v0.1.0「继续」、R-002「批」、R-003「批」（含 S6 追认）、R-004「继续」，均有记录。
 - 最近完成：
+  - 2026-12-14 · R-004.5：审查 M1/M2 修复（只读前后快照、缺节夹具）；bundle 精确 ref；新增缺 Card/哈希/非祖先/版本后缀/rc bundle 夹具；待复检。
   - 2026-12-14 · R-004.4：README 发布检查用法与数据契约；STATE 记录区同步（审查态）。
   - 2026-12-14 · R-004.3：release 只读检查 + 审查头守卫；10 条夹具，gate 66/66。
   - 2026-12-14 · R-004.2：用户「继续」批 10 条验收；裁决区落 R-004，进入建设。

@@ -28,7 +28,19 @@ function stateText({ current = '无（R-001 已发布）', next = '待意图', v
   ].join('\n');
 }
 
-function changelogText({ rollback = true } = {}) {
+function changelogText({ rollback = true, section = true } = {}) {
+  if (!section) {
+    return [
+      '# CHANGELOG',
+      '',
+      '## [0.9.0] - 2026-12-14',
+      '',
+      '### 回滚',
+      '',
+      '- `git revert --no-commit v0.8.0..v0.9.0`，检查后提交。',
+      '',
+    ].join('\n');
+  }
   const lines = ['# CHANGELOG', '', '## [1.0.0] - 2026-12-14', '', '### 新增', '- 测试', ''];
   if (rollback) lines.push('### 回滚', '', '- `git revert --no-commit v0.9.0..v1.0.0`，检查后提交。', '');
   return lines.join('\n');
@@ -48,9 +60,12 @@ function releaseRepo({
   annotated = true,
   keepSpec = false,
   rollback = true,
+  section = true,
   lateCode = false,
   stateNext = '待意图',
   stateVersion = 'v1.0.0',
+  card = true,
+  hashInTag = true,
 } = {}) {
   const repo = makeRepo();
   const base = commit(
@@ -75,7 +90,7 @@ function releaseRepo({
   const release = commit(
     repo,
     {
-      'CHANGELOG.md': changelogText({ rollback }),
+      'CHANGELOG.md': changelogText({ rollback, section }),
       'STATE.md': stateText({ next: stateNext, version: stateVersion, anchor: stateVersion }),
       'README.md': '# README v1.0.0\n',
       'IDEAS.md': '# IDEAS\n\n| 1.0.0 |\n',
@@ -86,9 +101,9 @@ function releaseRepo({
   );
 
   const message = [
-    'v1.0.0 R-001 测试发布',
+    card ? 'v1.0.0 R-001 测试发布' : 'v1.0.0 测试发布',
     '',
-    `发布提交: ${release}`,
+    hashInTag ? `发布提交: ${release}` : `发布提交: ${release.slice(0, 7)}`,
     '门禁: gate=0 tests=1/1',
     '回滚: git revert --no-commit v0.9.0..v1.0.0',
   ].join('\n');
@@ -188,6 +203,35 @@ test('红：CHANGELOG 缺回滚节', () => {
   assert.match(changelog.detail, /回滚/);
 });
 
+test('红：CHANGELOG 缺本节', () => {
+  const { repo, reviewHead } = releaseRepo({ section: false });
+  const { status, data } = releaseJson(repo, reviewHead);
+  assert.equal(status, 1);
+  const changelog = data.checks.find((check) => check.key === 'changelog');
+  assert.equal(changelog.state, 'fail');
+  assert.match(changelog.detail, /缺 ## \[1\.0\.0\] 节/);
+  assert.equal(data.code, 'CHECKS_FAILED');
+  assert.match(data.message, /1 项红/);
+});
+
+test('红：tag 注解缺 Card', () => {
+  const { repo, reviewHead } = releaseRepo({ card: false });
+  const { status, data } = releaseJson(repo, reviewHead);
+  assert.equal(status, 1);
+  const tag = data.checks.find((check) => check.key === 'tag');
+  assert.equal(tag.state, 'fail');
+  assert.match(tag.detail, /缺 R-xxx/);
+});
+
+test('红：tag 注解缺全哈希', () => {
+  const { repo, reviewHead } = releaseRepo({ hashInTag: false });
+  const { status, data } = releaseJson(repo, reviewHead);
+  assert.equal(status, 1);
+  const tag = data.checks.find((check) => check.key === 'tag');
+  assert.equal(tag.state, 'fail');
+  assert.match(tag.detail, /缺发布提交全哈希/);
+});
+
 test('红：审查头后改代码', () => {
   const { repo, reviewHead } = releaseRepo({ lateCode: true });
   const { status, data } = releaseJson(repo, reviewHead);
@@ -197,6 +241,23 @@ test('红：审查头后改代码', () => {
   assert.match(review.detail, /tools\/late\.mjs/);
 });
 
+test('红：审查头非祖先或不可解析', () => {
+  const first = releaseRepo();
+  const after = commit(first.repo, { 'tools/after.mjs': 'export const after = 1\n' }, 'after tag');
+  const nonAncestor = releaseJson(first.repo, after);
+  assert.equal(nonAncestor.status, 1);
+  const nonAncestorCheck = nonAncestor.data.checks.find((check) => check.key === 'review-head');
+  assert.equal(nonAncestorCheck.state, 'fail');
+  assert.match(nonAncestorCheck.detail, /不是 v1\.0\.0 的祖先/);
+
+  const second = releaseRepo();
+  const unresolvable = releaseJson(second.repo, '0'.repeat(40));
+  assert.equal(unresolvable.status, 1);
+  const unresolvableCheck = unresolvable.data.checks.find((check) => check.key === 'review-head');
+  assert.equal(unresolvableCheck.state, 'fail');
+  assert.match(unresolvableCheck.detail, /不可解析/);
+});
+
 test('红：STATE 下一步非法', () => {
   const { repo, reviewHead } = releaseRepo({ stateNext: '继续优化' });
   const { status, data } = releaseJson(repo, reviewHead);
@@ -204,6 +265,24 @@ test('红：STATE 下一步非法', () => {
   const state = data.checks.find((check) => check.key === 'state');
   assert.equal(state.state, 'fail');
   assert.match(state.detail, /继续优化/);
+});
+
+test('红：STATE 版本/锚点不符', () => {
+  const { repo, reviewHead } = releaseRepo({ stateVersion: 'v0.9.0' });
+  const { status, data } = releaseJson(repo, reviewHead);
+  assert.equal(status, 1);
+  const state = data.checks.find((check) => check.key === 'state');
+  assert.equal(state.state, 'fail');
+  assert.match(state.detail, /版本/);
+});
+
+test('红：STATE 版本后缀不算命中', () => {
+  const { repo, reviewHead } = releaseRepo({ stateVersion: 'v1.0.0-rc1' });
+  const { status, data } = releaseJson(repo, reviewHead);
+  assert.equal(status, 1);
+  const state = data.checks.find((check) => check.key === 'state');
+  assert.equal(state.state, 'fail');
+  assert.match(state.detail, /版本/);
 });
 
 test('bundle：verify 通过则绿，缺文件则红', () => {
@@ -219,6 +298,25 @@ test('bundle：verify 通过则绿，缺文件则红', () => {
   const bad = releaseJson(repo, reviewHead, ['--bundle', missing]);
   assert.equal(bad.status, 1);
   assert.equal(bad.data.checks.find((check) => check.key === 'bundle').state, 'fail');
+
+  const corrupt = path.join(repo, '.git', 'corrupt.bundle');
+  fs.writeFileSync(corrupt, 'not a bundle\n');
+  const badVerify = releaseJson(repo, reviewHead, ['--bundle', corrupt]);
+  assert.equal(badVerify.status, 1);
+  assert.equal(badVerify.data.checks.find((check) => check.key === 'bundle').state, 'fail');
+});
+
+test('bundle：只含后缀 tag 不算命中', () => {
+  const { repo, reviewHead, release } = releaseRepo();
+  sh(repo, ['tag', 'v1.0.0-rc1', release]);
+  const bundle = path.join(repo, '.git', 'rc.bundle');
+  sh(repo, ['bundle', 'create', bundle, 'refs/tags/v1.0.0-rc1']);
+
+  const result = releaseJson(repo, reviewHead, ['--bundle', bundle]);
+  assert.equal(result.status, 1);
+  const check = result.data.checks.find((item) => item.key === 'bundle');
+  assert.equal(check.state, 'fail');
+  assert.match(check.detail, /不含 refs\/tags\/v1\.0\.0/);
 });
 
 test('只读：运行前后 git status 不变', () => {
@@ -230,7 +328,7 @@ test('只读：运行前后 git status 不变', () => {
   assert.equal(after, before);
 });
 
-test('负控：注入一次写盘，status 会红', () => {
+test('负控：注入一次写盘，只读前后快照会红', () => {
   const { repo, reviewHead } = releaseRepo();
   const toolsDir = path.dirname(RELEASE);
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rb-release-mut-'));
@@ -245,22 +343,27 @@ test('负控：注入一次写盘，status 会红', () => {
     );
   fs.writeFileSync(path.join(tmp, 'release.mjs'), source);
 
+  const before = sh(repo, ['status', '--porcelain']);
   const result = spawnSync(
     process.execPath,
     [path.join(tmp, 'release.mjs'), 'check', '--tag', TAG, '--reviewed-head', reviewHead, '--cwd', repo],
     { cwd: repo, encoding: 'utf8' },
   );
+  const after = sh(repo, ['status', '--porcelain']);
   assert.equal(result.status, 0);
   assert.equal(fs.existsSync(path.join(repo, '.release-mut')), true);
-  assert.match(sh(repo, ['status', '--porcelain']), /\.release-mut/);
+  assert.notEqual(after, before);
+  assert.match(after, /\.release-mut/);
 
   fs.rmSync(path.join(repo, '.release-mut'), { force: true });
   fs.rmSync(tmp, { recursive: true, force: true });
 
+  const beforeClean = sh(repo, ['status', '--porcelain']);
   const clean = releaseText(repo, reviewHead);
+  const afterClean = sh(repo, ['status', '--porcelain']);
   assert.equal(clean.status, 0);
   assert.equal(fs.existsSync(path.join(repo, '.release-mut')), false);
-  assert.equal(sh(repo, ['status', '--porcelain']), '');
+  assert.equal(afterClean, beforeClean);
 });
 
 test('用法：缺 --reviewed-head 退出 2；--help 退出 0', () => {

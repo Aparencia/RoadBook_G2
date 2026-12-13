@@ -1,6 +1,6 @@
 # RoadBook 2G
 
-**状态**：**v0.3.0（2026-12-14）已发布**：v0.1.0 骨架 + v0.2.0 docs doctor + v0.3.0 圈迹数据层；`v0.2.0..v0.3.0` 骨架零改动，连续两圈零改动，七段循环稳定条件成立。下一圈 R-004 发布证据链（审查中，`tools/release.mjs` 已落）。`node tools/gate.mjs` 是"完成"的唯一入口，66 条契约测试。版本与回滚见 [CHANGELOG.md](<CHANGELOG.md>)。
+**状态**：**v0.3.0（2026-12-14）已发布**：v0.1.0 骨架 + v0.2.0 docs doctor + v0.3.0 圈迹数据层；`v0.2.0..v0.3.0` 骨架零改动，连续两圈零改动，七段循环稳定条件成立。下一圈 R-004 发布证据链（审查中，`tools/release.mjs` 已落）。`node tools/gate.mjs` 是"完成"的唯一入口，73 条契约测试。版本与回滚见 [CHANGELOG.md](<CHANGELOG.md>)。
 
 ## 这是什么
 
@@ -30,7 +30,7 @@ node tools/receipt.mjs commit --expect-tree <stage 输出的树> --card R-001 --
 node tools/receipt.mjs show --rev HEAD
 ```
 
-自检：`node --test tools/test/`（66 条，含负控）。
+自检：`node --test tools/test/`（73 条，含负控）。
 
 ## 文档体检
 
@@ -51,7 +51,7 @@ node tools/trace.mjs --cycle R-002 --json # 页面契约：round / segments / ga
 
 ## 发布检查
 
-`node tools/release.mjs check --tag <版本> --reviewed-head <sha>`：只读核对发布证据——注解 tag 与 R 号、tag 树 `docs/specs` / `docs/reviews` 为空、CHANGELOG 有本节与回滚、审查头到 tag 之间除整合文档外零改动、STATE 下一步；可选 `--bundle` 校验备份。`--json` 给同一份数据；未给 `--bundle` 时该行 `[跳过]`。
+`node tools/release.mjs check --tag <版本> --reviewed-head <sha>`：只读核对发布证据——注解 tag 与 R 号、tag 树 `docs/specs` / `docs/reviews` 为空、CHANGELOG 有本节与回滚、审查头到 tag 之间除整合文档外零改动、STATE 下一步；可选 `--bundle` 校验备份。`--cwd <dir>` 同其他工具，`--help` 打用法；`--json` 给同一份数据；未给 `--bundle` 时该行 `[跳过]`。
 
 ```
 node tools/release.mjs check --tag v0.3.0 --reviewed-head bb2c6c0
