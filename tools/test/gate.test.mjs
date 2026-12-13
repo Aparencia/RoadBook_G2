@@ -1,6 +1,7 @@
 // tools/test/gate.test.mjs · gate 的契约与负控
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { scopeSha } from '../lib/receipts.mjs';
@@ -62,4 +63,34 @@ test('gate 负控：Anchor 不符判红', () => {
     payload.receipts.problems.some((p) => p.code === 'ANCHOR_MISMATCH'),
     JSON.stringify(payload.receipts.problems),
   );
+});
+
+test('gate 负控：测试数为 0 判红', () => {
+  const repo = makeRepo();
+  commitWithReceipt(repo);
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'rb-empty-'));
+  const r = runCli(GATE, ['--cwd', repo, '--test-dir', empty, '--json']);
+  assert.equal(r.status, 1, r.stderr);
+  const payload = JSON.parse(r.stdout);
+  assert.equal(payload.ok, false);
+  assert.equal(payload.tests.code, 'TESTS_EMPTY');
+  assert.equal(payload.tests.total, 0);
+  fs.rmSync(empty, { recursive: true, force: true });
+});
+
+test('gate 负控：测试失败判红', () => {
+  const repo = makeRepo();
+  commitWithReceipt(repo);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rb-fail-'));
+  fs.writeFileSync(
+    path.join(dir, 'fail.test.mjs'),
+    "import test from 'node:test';\nimport assert from 'node:assert';\ntest('fails', () => assert.equal(1, 2));\n",
+  );
+  const r = runCli(GATE, ['--cwd', repo, '--test-dir', dir, '--json']);
+  assert.equal(r.status, 1, r.stderr);
+  const payload = JSON.parse(r.stdout);
+  assert.equal(payload.ok, false);
+  assert.equal(payload.tests.code, 'TESTS_FAILED');
+  assert.ok(payload.tests.failed >= 1, JSON.stringify(payload.tests));
+  fs.rmSync(dir, { recursive: true, force: true });
 });

@@ -11,27 +11,27 @@ const VERIFY = path.join(HERE, 'verify.mjs');
 const TEST_DIR = path.join(HERE, 'test');
 
 const USAGE = `用法：
-  node tools/gate.mjs [--cwd <dir>] [--json] [--skip-tests]
+  node tools/gate.mjs [--cwd <dir>] [--json] [--skip-tests] [--test-dir <dir>]
 
 判据：
-  1. node --test tools/test/ 退出 0
-  2. 全部提交回执合规（根提交单独校验 + 根之后的区间）
+  1. node --test tools/test/ 退出 0，且用例数 > 0、失败数 = 0
+  2. 全部提交回执合规（根提交单独校验 + 根之后的区间），黄也算不绿
 
 退出码：0 绿；1 红；2 环境或用法错误。`;
 
 class UsageError extends Error {}
 
 function parseArgs(argv) {
-  const out = { cwd: null, json: false, skipTests: false, help: false };
+  const out = { cwd: null, json: false, skipTests: false, testDir: null, help: false };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--json') out.json = true;
     else if (arg === '--skip-tests') out.skipTests = true;
     else if (arg === '--help' || arg === '-h') out.help = true;
-    else if (arg === '--cwd') {
+    else if (arg === '--cwd' || arg === '--test-dir') {
       const value = argv[++i];
-      if (value === undefined) throw new UsageError('--cwd 缺值');
-      out.cwd = value;
+      if (value === undefined) throw new UsageError(`${arg} 缺值`);
+      out[arg === '--cwd' ? 'cwd' : 'testDir'] = value;
     } else throw new UsageError(`未知参数：${arg}`);
   }
   return out;
@@ -46,22 +46,36 @@ function tailLines(text, n) {
   return text.replace(/\s+$/, '').split(/\r?\n/).slice(-n).join('\n');
 }
 
-function runTests(root) {
-  const r = spawnSync(process.execPath, ['--test', TEST_DIR], {
+function runTests(root, testDir) {
+  // 父进程在 node --test 里时，NODE_TEST_CONTEXT 会让子 runner 直接跳过；剥掉它。
+  const { NODE_TEST_CONTEXT, ...env } = process.env;
+  const r = spawnSync(process.execPath, ['--test', testDir], {
     cwd: root,
+    env,
     encoding: 'utf8',
     timeout: 600_000,
     windowsHide: true,
   });
   const out = `${r.stdout ?? ''}${r.stderr ?? ''}`;
-  const ok = r.status === 0;
+  const passed = count(out, /^\u2139 pass (\d+)$/m);
+  const failed = count(out, /^\u2139 fail (\d+)$/m);
+  const total = count(out, /^\u2139 tests (\d+)$/m);
+
+  let code = null;
+  if (r.status !== 0) code = 'TESTS_FAILED';
+  else if (total === null) code = 'TESTS_UNPARSED';
+  else if (total === 0) code = 'TESTS_EMPTY';
+  else if (failed !== 0) code = 'TESTS_FAILED';
+  const ok = code === null;
+
   return {
     ok,
     skipped: false,
+    code,
     exit: r.status,
-    passed: count(out, /^\u2139 pass (\d+)$/m),
-    failed: count(out, /^\u2139 fail (\d+)$/m),
-    total: count(out, /^\u2139 tests (\d+)$/m),
+    passed,
+    failed,
+    total,
     tail: ok ? '' : tailLines(out, 25),
   };
 }
@@ -121,7 +135,7 @@ function runReceipts(root, head) {
     }
   }
 
-  return { ok: !fatal && red === 0, fatal, okCount, warn, red, total, problems };
+  return { ok: !fatal && red === 0 && warn === 0, fatal, okCount, warn, red, total, problems };
 }
 
 function finish(opts, payload, lines, code) {
@@ -145,6 +159,17 @@ export function main(argv) {
     return;
   }
 
+  const major = Number.parseInt(process.versions.node.split('.')[0], 10);
+  if (!(major >= 22)) {
+    finish(
+      opts,
+      { ok: false, code: 'NODE_TOO_OLD', message: `node ${process.versions.node} 低于 22` },
+      [`[红] NODE_TOO_OLD：node ${process.versions.node} 低于 22`],
+      2,
+    );
+    return;
+  }
+
   const cwd = opts.cwd ? path.resolve(opts.cwd) : process.cwd();
   let root;
   try {
@@ -163,9 +188,10 @@ export function main(argv) {
     return;
   }
 
+  const testDir = opts.testDir ? path.resolve(opts.testDir) : TEST_DIR;
   const tests = opts.skipTests
-    ? { ok: true, skipped: true, exit: null, passed: null, failed: null, total: null, tail: '' }
-    : runTests(root);
+    ? { ok: true, skipped: true, code: null, exit: null, passed: null, failed: null, total: null, tail: '' }
+    : runTests(root, testDir);
   const receipts = runReceipts(root, head);
   const ok = tests.ok && receipts.ok;
 
@@ -173,7 +199,7 @@ export function main(argv) {
   if (tests.skipped) lines.push('[跳过] tests（--skip-tests）');
   else {
     const counts = tests.passed !== null && tests.total !== null ? `${tests.passed}/${tests.total}` : `exit ${tests.exit}`;
-    lines.push(`[${tests.ok ? '绿' : '红'}] tests ${counts}${tests.ok ? '' : `（exit ${tests.exit}）`}`);
+    lines.push(`[${tests.ok ? '绿' : '红'}] tests ${counts}${tests.ok ? '' : `（${tests.code}）`}`);
   }
   lines.push(
     `[${receipts.ok ? '绿' : '红'}] receipts ${receipts.okCount}/${receipts.total}` +
@@ -194,4 +220,5 @@ export function main(argv) {
   );
 }
 
-if (import.meta.main) main(process.argv.slice(2));
+const invokedDirectly = process.argv[1] ? path.resolve(process.argv[1]) === fileURLToPath(import.meta.url) : false;
+if (invokedDirectly) main(process.argv.slice(2));
