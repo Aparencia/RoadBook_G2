@@ -83,6 +83,8 @@ const IDEAS = [
   ['七段循环骨架', 'idea', 'R-001'],
   ['docs doctor 只读面：槽位覆盖 / 触发器命中 / 台账悬挂 / process 积压四行', 'idea', '下一圈'],
   ['圈迹：每圈七段证据、门禁读数、历史圈的只读派生', 'idea', 'R-003'],
+  ['发布检查：六条机械事实', 'idea', 'R-005'],
+  ['审查头守卫：整合文档外零改动', 'idea', 'R-005'],
 ];
 
 function cycleRepo() {
@@ -306,6 +308,34 @@ function cycleRepo() {
     'gate=0;tests=46/46;receipts=16/16',
   );
 
+  // R-005：来源引用两行想法
+  commit(
+    repo,
+    {
+      'docs/specs/R-005.md':
+        '# R-005 多行来源\n\n状态：approved（用户回复"批"）\n来源：`IDEAS.md` 2026-12-13「发布检查」「审查头守卫」两行\n档位：S\n\n## 验收\n\n1. 一条\n',
+    },
+    'R-005.1 docs(loop): spec',
+    '2026-12-13T14:00:00+0800',
+    'R-005',
+    'R-005.1',
+    'gate=0;tests=46/46;receipts=17/17',
+  );
+
+  // R-006：两行中一行未命中，不部分命中
+  commit(
+    repo,
+    {
+      'docs/specs/R-006.md':
+        '# R-006 部分未命中\n\n状态：draft\n来源：`IDEAS.md` 2026-12-13「发布检查」「不存在的想法」两行\n档位：S\n\n## 验收\n\n1. 一条\n',
+    },
+    'R-006.1 docs(loop): spec',
+    '2026-12-13T15:00:00+0800',
+    'R-006',
+    'R-006.1',
+    'gate=0;tests=46/46;receipts=18/18',
+  );
+
   return repo;
 }
 
@@ -385,6 +415,21 @@ test('R-004：缺状态行与来源写「未识别」，不猜', () => {
   assert.equal(data.round.title, '无状态需求单');
 });
 
+test('R-005：来源引两行想法，① 记产物并列出两条', () => {
+  const { data } = traceJson(REPO, ['--cycle', 'R-005']);
+  const byKey = Object.fromEntries(data.segments.map((segment) => [segment.key, segment]));
+  assert.equal(byKey.idea.state, 'artifact');
+  assert.match(byKey.idea.artifact, /发布检查/);
+  assert.match(byKey.idea.artifact, /审查头守卫/);
+});
+
+test('R-005 负控：两行中一行未命中，不部分命中', () => {
+  const { data } = traceJson(REPO, ['--cycle', 'R-006']);
+  const byKey = Object.fromEntries(data.segments.map((segment) => [segment.key, segment]));
+  assert.equal(byKey.idea.state, 'missing');
+  assert.equal(byKey.idea.artifact, null);
+});
+
 test('--all：跨圈摘要、tag、骨架 diff', () => {
   const result = runCli(TRACE, ['--cwd', REPO, '--all']);
   assert.equal(result.status, 0);
@@ -429,7 +474,7 @@ test('无参：STATE 当前需求取不到时取最新一圈', () => {
     '2026-12-13T14:00:00+0800',
   );
   const { data } = traceJson(copy);
-  assert.equal(data.round.id, 'R-004');
+  assert.equal(data.round.id, 'R-006');
 });
 
 test('未知圈退出 1；运行前后工作树不变', () => {

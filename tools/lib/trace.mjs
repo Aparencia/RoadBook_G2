@@ -208,10 +208,17 @@ function readReview(root, card) {
   };
 }
 
-function findIdea(root, spec) {
-  if (!spec.addSha || !spec.source) return null;
-  const ideas = showFile(root, spec.addSha, 'IDEAS.md');
-  if (!ideas) return null;
+const IDEA_QUOTE_RE = /[「“"]([^」”"]+)[」”"]/g;
+
+/** 引号与空白不该割裂同一条想法：两侧都去掉引号再比。 */
+function normalizeIdeaText(value) {
+  return String(value)
+    .replace(/[「」“”"`]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function ideaRows(ideas) {
   const rows = [];
   for (const line of ideas.split(/\r?\n/)) {
     if (!/^\|/.test(line)) continue;
@@ -221,18 +228,52 @@ function findIdea(root, spec) {
     if (cells.length < 4) continue;
     rows.push({ text: cells[1], status: cells[2], dest: cells[3] });
   }
-  let source = spec.source
+  return rows;
+}
+
+function findIdea(root, spec) {
+  if (!spec.addSha || !spec.source) return null;
+  const ideas = showFile(root, spec.addSha, 'IDEAS.md');
+  if (!ideas) return null;
+  const rows = ideaRows(ideas);
+  if (rows.length === 0) return null;
+
+  // 来源里成对引号引的每一条都要命中；任一条落空就不猜，整段记缺失。
+  const tokens = [...spec.source.matchAll(IDEA_QUOTE_RE)]
+    .map((match) => match[1].trim())
+    .filter(Boolean);
+  if (tokens.length > 0) {
+    const picked = [];
+    for (const token of tokens) {
+      const needle = normalizeIdeaText(token);
+      const row = needle ? rows.find((entry) => normalizeIdeaText(entry.text).includes(needle)) : null;
+      if (!row) return null;
+      if (!picked.includes(row)) picked.push(row);
+    }
+    return { rows: picked };
+  }
+
+  const source = spec.source
     .replace(/^`?IDEAS\.md`?\s*/, '')
     .replace(/^\d{4}-\d{2}-\d{2}\s*/, '')
     .trim();
-  source = source
-    .replace(/^[「“"]/, '')
-    .replace(/[」”"]行?$/, '')
-    .replace(/行$/, '')
-    .trim();
   const byIndex = /^第\s*(\d+)\s*条$/.exec(source);
-  if (byIndex) return rows[Number(byIndex[1]) - 1] ?? null;
-  return rows.find((row) => row.text.includes(source)) ?? null;
+  if (byIndex) {
+    const row = rows[Number(byIndex[1]) - 1];
+    return row ? { rows: [row] } : null;
+  }
+  const needle = normalizeIdeaText(source.replace(/^[「“"]/, '').replace(/[」”"]?行$/, ''));
+  if (!needle) return null;
+  const row = rows.find((entry) => normalizeIdeaText(entry.text).includes(needle));
+  return row ? { rows: [row] } : null;
+}
+
+function ideaArtifact(rows, short) {
+  const body =
+    rows.length === 1
+      ? `「${trunc(rows[0].text, 60)}」`
+      : rows.map((row) => `「${trunc(row.text, 40)}」`).join('');
+  return `IDEAS.md${body}@${short}`;
 }
 
 function findBuild(group) {
@@ -366,7 +407,7 @@ function buildSegments(root, card, group, spec, review, build, version, launch, 
     {
       key: 'idea',
       state: idea ? 'artifact' : 'missing',
-      artifact: idea ? `IDEAS.md「${trunc(idea.text, 60)}」@${spec.addShort}` : null,
+      artifact: idea ? ideaArtifact(idea.rows, spec.addShort) : null,
       at: spec.addShort ?? null,
       _time: spec.addSha ? timeOf(group, spec.addSha) : null,
       _index: 0,
