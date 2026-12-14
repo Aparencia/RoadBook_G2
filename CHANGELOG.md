@@ -1,5 +1,31 @@
 # CHANGELOG
 
+## [0.4.0] - 2026-12-14
+
+第四圈：发布证据链。骨架文件（`AGENTS.md` / `PROCESS.md` / `tools/gate.mjs` / 回执 schema）在 `v0.3.0..v0.4.0` 之间零改动；与 v0.2.0、v0.3.0 连续三圈零改动。
+
+### 新增
+
+- `tools/release.mjs` + `tools/lib/release.mjs`：只读核对发布证据——注解 tag 与 R 号、tag 树 `docs/specs` / `docs/reviews` 为空、CHANGELOG 本节与回滚、审查头到 tag 之间除整合文档外零改动、STATE 下一步、可选 bundle 精确 ref（R-004）
+- 17 条 release 夹具：绿、轻量 tag、process 非空、CHANGELOG 缺节/回滚、缺 Card/全哈希、审查头后改代码/非祖先/不可解析、STATE 下一步/版本/后缀、bundle 缺文件/verify 失败/后缀 tag、只读前后快照与变异负控；全库契约测试 56 → 73（R-004）
+
+### 变更
+
+- `README.md` 增发布检查用法与边界；`--cwd` / `--help` / `--json` / `--bundle` 与实现一致（R-004）
+- `IDEAS.md` R-004 两行 active → done；残余 S2/S4 入池（R-004）
+
+### 审查
+
+- 独立子代理两轮（新上下文、非作者、只读）：首轮 must-fix 2（A9 只读负控、A10 缺节夹具）；复检 must-fix 0，建议发布。
+- 残余 should/nit：STATE 裁决区下一步待人裁（S1）、锚点单独分支夹具（S2）、corrupt bundle 未隔离 verify（S4）；已记入 IDEAS 与 STATE。
+- 审查单随发布整合删除：`git show c4335c7:docs/reviews/R-004.md`。
+
+### 回滚
+
+- 从 v0.4.0 回到 v0.3.0：`git revert --no-commit v0.3.0..v0.4.0`，检查后提交。
+- 只读回看：`git checkout v0.3.0`。
+- 发布提交见 tag `v0.4.0` 的注解（含提交哈希）。
+
 ## [0.3.0] - 2026-12-14
 
 第三圈：圈迹数据层。骨架文件（`AGENTS.md` / `PROCESS.md` / `tools/gate.mjs` / 回执 schema）在 `v0.2.0..v0.3.0` 之间零改动；与 v0.2.0 连续两圈零改动，七段循环稳定条件成立。
