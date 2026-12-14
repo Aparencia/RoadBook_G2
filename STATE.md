@@ -12,8 +12,8 @@
 
 - 当前需求：无（R-004 已发布）
 - 下一步：待意图（IDEAS 候选：删除台账 / R-004 残余测试隔离）
-- 版本：v0.4.0（本笔发布，tag 指向本笔）
-- 锚点：v0.4.0（tag 指向本笔）
+- 版本：v0.4.0（2026-12-14 发布，tag 指向 5976010）
+- 锚点：v0.4.0（tag 指向 5976010）
 
 ## 记录区（agent）
 
@@ -24,11 +24,14 @@
 - 槽位：rule / state / fact / judgment / lesson / process / history（process 已开；fact、lesson 暂无文件）
 - 未决：
   1. 下一圈待意图；IDEAS 候选两条（删除台账 / R-004 残余测试隔离）。
-  2. 发布后做回滚演练（v0.4.0 → v0.3.0）与 bundle 备份，记录在 R-004.8。
-  3. 连续三圈骨架零改动已达成（R-002、R-003、R-004）。
-  4. v0.4.0 tag 的 doctor 读数待发布后记录；process 按整合规则为空。
-  5. 人验收：v0.1.0「继续」、R-002「批」、R-003「批」（含 S6 追认）、R-004「是」，均有记录。
+  2. 回滚演练通过：`git revert --no-commit v0.3.0..v0.4.0` exit 0，7 个文件，重置后干净。
+  3. 备份：`.git/backups/roadbook-2g-v0.4.0.bundle`（`git bundle verify` 通过，含四个 tag；本地非异地）。
+  4. 连续三圈骨架零改动已达成（R-002、R-003、R-004）。
+  5. v0.4.0 release check 自检全绿（tag/process/changelog/review-head/state/bundle）；doctor 4/7，process 按整合为空，fact/lesson 本就缺；unmatched 5。
+  6. 圈迹 R-004 ① 未识别：需求单来源行写了两条 IDEAS 行，trace 只按单条匹配；下一圈候选，不影响 release check。
+  7. 人验收：v0.1.0「继续」、R-002「批」、R-003「批」（含 S6 追认）、R-004「是」，均有记录。
 - 最近完成：
+  - 2026-12-14 · R-004.8：发布后证据（干净副本 gate 73/73；回滚演练 7 文件；bundle verify；release check 自检全绿）；版本/锚点按用户批准落笔。
   - 2026-12-14 · R-004.7：发布 v0.4.0（发布证据链；过程文档删除；tag）。
   - 2026-12-14 · R-004.6：复检 must-fix 0；审查单定稿；gate 73/73。
   - 2026-12-14 · R-004.5：审查 M1/M2 修复（只读快照、缺节夹具）；bundle 精确 ref；gate 73/73。
