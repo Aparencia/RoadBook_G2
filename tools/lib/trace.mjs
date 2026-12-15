@@ -364,7 +364,7 @@ function gateTests(group) {
   return out;
 }
 
-function findVersion(root, group, tags) {
+export function findVersion(root, group, tags) {
   const tag =
     tags
       .filter((entry) => group.some((commit) => commit.sha === entry.commit))

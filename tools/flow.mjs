@@ -1,0 +1,121 @@
+#!/usr/bin/env node
+// tools/flow.mjs · G2 竖切：按需求号只读派生当前阶段、已有/缺失证据、下一步与适用卡
+// 用法：node tools/flow.mjs --card R-xxx [--json] [--cwd <dir>]
+import path from 'node:path';
+import { assertGit, repoRoot, resolveCommit } from './lib/git.mjs';
+import { buildFlow, CARD_RE } from './lib/flow.mjs';
+
+const USAGE = `用法：
+  node tools/flow.mjs --card R-xxx [--json] [--cwd <dir>]
+
+  --card   需求号，如 R-006
+  --json   机器输出一行 JSON
+  --cwd    仓库内任意目录（默认当前目录）
+
+只读：不写盘、不改索引、不碰 STATE。
+退出码：0 成功；1 需求号不存在；2 环境或用法。`;
+
+class UsageError extends Error {}
+
+function parseArgs(argv) {
+  const out = { card: null, json: false, cwd: null, help: false };
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--json') out.json = true;
+    else if (arg === '--help' || arg === '-h') out.help = true;
+    else if (arg === '--card' || arg === '--cwd') {
+      const value = argv[++i];
+      if (value === undefined) throw new UsageError(`${arg} 缺值`);
+      out[arg === '--card' ? 'card' : 'cwd'] = value;
+    } else throw new UsageError(`未知参数：${arg}`);
+  }
+  return out;
+}
+
+function fail(code, message, exit, json) {
+  if (json) process.stdout.write(JSON.stringify({ ok: false, code, message }) + '\n');
+  else process.stderr.write(`[红] ${code}：${message}\n`);
+  process.exitCode = exit;
+}
+
+function flowLines(payload) {
+  const lines = [`flow · ${payload.card} · 阶段：${payload.stage}`];
+  lines.push(`已有：${payload.have.length ? payload.have.join('；') : '无'}`);
+  lines.push(`缺失：${payload.missing.length ? payload.missing.join('；') : '无'}`);
+  lines.push(`下一步：${payload.next}`);
+  if (payload.cards.length === 0) {
+    lines.push('卡：无');
+  } else {
+    lines.push('卡：');
+    for (const card of payload.cards) {
+      lines.push(`  ${card.id}  ${card.title ?? '未命名'}  ${card.path}`);
+    }
+  }
+  return lines;
+}
+
+export function main(argv) {
+  let opts;
+  try {
+    opts = parseArgs(argv);
+  } catch (err) {
+    if (!(err instanceof UsageError)) throw err;
+    process.stderr.write(`${err.message}\n\n${USAGE}\n`);
+    process.exitCode = 2;
+    return;
+  }
+  if (opts.help) {
+    process.stdout.write(`${USAGE}\n`);
+    return;
+  }
+  if (!opts.card) {
+    process.stderr.write(`缺 --card\n\n${USAGE}\n`);
+    process.exitCode = 2;
+    return;
+  }
+  if (!CARD_RE.test(opts.card)) {
+    process.stderr.write(`需求号应形如 R-006：${opts.card}\n\n${USAGE}\n`);
+    process.exitCode = 2;
+    return;
+  }
+
+  const cwd = opts.cwd ? path.resolve(opts.cwd) : process.cwd();
+  let root;
+  try {
+    assertGit(cwd);
+    root = repoRoot(cwd);
+  } catch (err) {
+    fail(err.code ?? 'GIT_ERROR', err.message, 2, opts.json);
+    return;
+  }
+  if (!root) {
+    fail('NOT_A_REPO', `${cwd} 不在 git 工作树里`, 2, opts.json);
+    return;
+  }
+  if (!resolveCommit(root, 'HEAD')) {
+    fail('NO_COMMITS', `${root} 还没有提交`, 2, opts.json);
+    return;
+  }
+
+  let payload;
+  try {
+    payload = buildFlow(root, opts.card);
+  } catch (err) {
+    fail(err.code ?? 'FLOW_FAILED', String(err.message ?? err), 2, opts.json);
+    return;
+  }
+
+  if (opts.json) {
+    process.stdout.write(JSON.stringify(payload) + '\n');
+    process.exitCode = payload.ok ? 0 : 1;
+    return;
+  }
+  if (!payload.ok) {
+    process.stderr.write(`[红] ${payload.code}：${payload.message}\n`);
+    process.exitCode = 1;
+    return;
+  }
+  process.stdout.write(`${flowLines(payload).join('\n')}\n`);
+}
+
+if (import.meta.main) main(process.argv.slice(2));
