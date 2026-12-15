@@ -1,6 +1,6 @@
 # RoadBook 2G
 
-**状态**：**v0.5.0（2026-12-14）已发布**：v0.1.0 骨架 + v0.2.0 docs doctor + v0.3.0 圈迹数据层 + v0.4.0 发布证据链 + v0.5.0 圈迹想法多来源匹配；`v0.2.0..v0.5.0` 骨架零改动，连续四圈零改动。下一步待意图（IDEAS 候选：圈迹来源引号健壮性 / 回执 Gate 对账 / 删除台账 / R-004 残余测试隔离）。`node tools/gate.mjs` 是"完成"的唯一入口，75 条契约测试。版本与回滚见 [CHANGELOG.md](<CHANGELOG.md>)。
+**状态**：**v0.5.0（2026-12-14）已发布，R-006 建设中**：G2 竖切（需求提出到交付）的 `cards/` 四张流程卡与 `tools/flow.mjs` 入口已落地，待独立审查与发布。已发布：v0.1.0 骨架 + v0.2.0 docs doctor + v0.3.0 圈迹数据层 + v0.4.0 发布证据链 + v0.5.0 圈迹想法多来源匹配；`v0.2.0..v0.5.0` 骨架零改动，连续四圈零改动。下一步 R-006 审查交付。`node tools/gate.mjs` 是"完成"的唯一入口，88 条契约测试。版本与回滚见 [CHANGELOG.md](<CHANGELOG.md>)。
 
 ## 这是什么
 
@@ -30,7 +30,7 @@ node tools/receipt.mjs commit --expect-tree <stage 输出的树> --card R-001 --
 node tools/receipt.mjs show --rev HEAD
 ```
 
-自检：`node --test tools/test/`（73 条，含负控）。
+自检：`node --test tools/test/`（88 条，含负控）。
 
 ## 文档体检
 
@@ -50,6 +50,17 @@ node tools/trace.mjs --cycle R-002 --json # 页面契约：round / segments / ga
 第 5 段「上线」只有 `STATE.md` 一句话，标「仅声明」，不画成产物；数据全来自 git，不写盘。DSH 左栏「圈迹」页是外部查看器，不属于本仓库。
 
 ① 想法的来源可写 `第 N 条`、单条自由文本，或成对引号「…」引用的多条；逐条匹配，引号与空白归一，任一引用未命中整段记「缺失」。
+
+## 流程入口（G2）
+
+`node tools/flow.mjs --card R-xxx` 只读派生一个需求走到了哪一段（需求 / 取卡 / 建设 / 审查 / 已交付）、已有和缺失的证据、下一步以及本阶段该读的卡；`--json` 给同一份数据。它只指路，不是新门禁，也不写盘；未知需求号退出 1，不代拟需求。
+
+```
+node tools/flow.mjs --card R-006
+node tools/flow.mjs --card R-005 --json
+```
+
+首批四张流程卡在 `cards/`，中文单源，重写自 v1 的 2-2 需求范围、4-1 分批编码、4-2 代码审查、5-1 归档；每张头部有阶段、触发、产物、出口、出处。开工先跑入口，按卡号读原文。
 
 ## 发布检查
 
@@ -72,7 +83,8 @@ node tools/release.mjs check --tag v0.3.0 --reviewed-head bb2c6c0 --bundle .git/
 - [`design/git-files.md`](<design/git-files.md>) —— git 文件管理与提交回执的总设计
 - [`design/git-commit.md`](<design/git-commit.md>) —— 提交面（stage / commit）的设计与接口契约
 - [`design/docs.md`](<design/docs.md>) —— 项目文档管理：七槽位、认领制、tag 即整合证明
-- [`tools/`](<tools/>) —— 回执工具、gate 与契约测试
+- [`tools/`](<tools/>) —— 回执工具、gate、流程入口与契约测试
+- [`cards/`](<cards/>) —— 首批四张流程卡：需求范围 / 分批编码 / 代码审查 / 归档交付
 - `docs/specs/`、`docs/reviews/` —— 当前圈的过程文档，发布前整合删除
 - [`docs/decisions/`](<docs/decisions/>) —— 决策与判断（永不删）
 - [`CHANGELOG.md`](<CHANGELOG.md>) —— 版本记录与回滚命令
@@ -80,4 +92,4 @@ node tools/release.mjs check --tag v0.3.0 --reviewed-head bb2c6c0 --bundle .git/
 
 ## 当前没有的东西
 
-没有知识卡库、没有 DSH 插件、没有其他项目接入、没有自动裁决。连续三圈不改骨架已达成（v0.2.0–v0.4.0）；下一步按 IDEAS 取一条只读扩展。
+没有知识卡库（只有 `cards/` 四张流程卡）、没有 DSH 插件、没有其他项目接入、没有自动裁决。连续四圈不改骨架已达成（v0.2.0–v0.5.0）；R-006 先补齐从需求提出到交付的竖切。
