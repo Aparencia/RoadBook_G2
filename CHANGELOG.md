@@ -1,5 +1,34 @@
 # CHANGELOG
 
+## [0.6.0] - 2026-12-16
+
+第六圈：G2 竖切——从需求提出到交付。新增四张重写流程卡与只读入口 `tools/flow.mjs`。骨架文件在 `v0.5.0..v0.6.0` 改了 `PROCESS.md` 一处入口指引（不是判据）；`AGENTS.md`、`tools/gate.mjs`、`tools/lib/receipts.mjs` 零改动。
+
+### 新增
+
+- `cards/2-2-需求范围.md`、`cards/4-1-分批编码.md`、`cards/4-2-代码审查.md`、`cards/5-1-归档.md`：重写自 v1 同名卡，中文单源，头部五字段（阶段 / 触发 / 产物 / 出口 / 出处）（R-006）
+- `tools/flow.mjs` + `tools/lib/flow.mjs`：按需求号只读派生阶段（需求 / 取卡 / 建设 / 审查 / 已交付）、已有与缺失证据、下一步与适用卡；`--json` 给同一份数据，未知 R 号退出 1（R-006）
+- `tools/test/flow.test.mjs`：13 条夹具——draft / 取卡 / 建设 / 审查 / 已交付、空取卡、缺 CHANGELOG 节、未知 R、只读、用法、四卡字段、真仓库 R-005；契约测试 75 → 88（R-006）
+- `README.md` 增流程入口（G2）用法；`PROCESS.md` 增入口指引（只指路，不是新判据）（R-006）
+
+### 变更
+
+- `tools/lib/trace.mjs` 仅导出 `findVersion` 供 flow 复用；既有 trace 输出未变（R-006）
+- `IDEAS.md` G2 竖切行 active → done，审查残余入池；`STATE.md` 收尾回写；过程文档随发布整合删除（R-006）
+- 用卡记录：`2-2 需求范围`、`4-1 分批编码`、`4-2 代码审查`、`5-1 归档（交付）`。卡改变了什么决定：`4-1` 的「判据宁少勿假、判不了写人判」让本轮只做只读派生，没有新增门禁判据（R-006）
+
+### 审查
+
+- 独立子代理一轮（新上下文、非作者、只读）：must-fix 0，should 3、nit 1，结论通过。审查头 `dc50854` 复跑 gate 88/88、receipts 56/56、exit 0；另做五项临时变异均真红。
+- 残余：S1 flow 只认精确 `approved`，状态推进到 building / review / released 会被报回「需求」；S2 轻量 tag 也算已交付；S3 tag 打在本卡之外的后续整合提交会漏判已交付；N1 空代码围栏算非空取卡记录。四条已入 IDEAS，下一圈处理。
+- 审查单随发布整合删除：`git show 0ab0446:docs/reviews/R-006.md`。
+
+### 回滚
+
+- 从 v0.6.0 回到 v0.5.0：`git revert --no-commit v0.5.0..v0.6.0`，检查后提交。
+- 只读回看：`git checkout v0.5.0`。
+- 发布提交见 tag `v0.6.0` 的注解（含提交哈希）。
+
 ## [0.5.0] - 2026-12-14
 
 第五圈：圈迹想法识别（来源多行）。骨架文件（`AGENTS.md` / `PROCESS.md` / `tools/gate.mjs` / 回执 schema）在 `v0.4.0..v0.5.0` 之间零改动；连续四圈零改动。
