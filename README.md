@@ -1,6 +1,6 @@
 # RoadBook 2G
 
-**状态**：**v0.7.0（2026-12-20）已发布**：在 `v0.6.0`（G2 四张卡 + 只读 `flow`）之上新增 R-007 图导——六类选图目录 `tools/diagram.mjs`、`flow` 的阶段图提示与 `## 图示` 取舍证据、四张卡接图、可留存的设计/决策图；独立审查三轮通过（must-fix 0），99 条契约测试。`node tools/gate.mjs` 是"完成"的唯一入口。版本与回滚见 [CHANGELOG.md](<CHANGELOG.md>)。
+**状态**：**R-008 需求澄清与定型建设中**（基于 `v0.7.0`）：`2-1 需求澄清` 卡、四份初始问卷包、`## 澄清` 接入 flow 与 `2-2` 已落地；独立审查与发布尚未完成。`node tools/gate.mjs` 是"完成"的唯一入口，109 条契约测试。版本与回滚见 [CHANGELOG.md](<CHANGELOG.md>)。
 
 ## 这是什么
 
@@ -30,7 +30,7 @@ node tools/receipt.mjs commit --expect-tree <stage 输出的树> --card R-001 --
 node tools/receipt.mjs show --rev HEAD
 ```
 
-自检：`node --test tools/test/`（99 条，含负控）。
+自检：`node --test tools/test/`（109 条，含负控）。
 
 ## 文档体检
 
@@ -78,6 +78,14 @@ node tools/diagram.mjs --stage 审查 --json
 - 四张流程卡已接上动作：`2-2` 在报批前选图，`4-1` 让图跟实现一起改，`4-2` 核对图与 diff/代码一致，`5-1` 留存复用图并回流。R-007 的实走图见 [docs/decisions/2026-12-20_diagram-first.md](<docs/decisions/2026-12-20_diagram-first.md>)。
 - 不安装/不调用 Mermaid、Graphviz 等第三方渲染器；图以 Markdown 里的源码进 git，不声称已做视觉渲染验证。`diagram` 与 `flow` 均只读。
 
+## 需求澄清（R-008）
+
+需求还宽泛时，开工前先走 [2-1 需求澄清](<cards/2-1-需求澄清.md>)：先分类、定三档（直通/标准/探索），再从 [design/requirements/](<design/requirements/README.md>) 取「通用 + 一个主领域包」（界面/可视化、插件/集成、CLI/流程）按需挑问。规则包兜底，当前 agent（LLM）把问题翻成非专业用户能回答的话并按情境追问，用户只裁决目标、范围、优先级与是否批准。
+
+- 标准需求工程手段是常备可选，不要求每次全用：**合法借鉴/竞品调研**（来源/许可证/可借点/适配成本）、**可视化确认**（交互矩阵、文件树默认期望、低保真线框/Mermaid 草图）、**头脑风暴**（3–5 个不同方案再收敛）、**原型**（只在新界面/新项目文字说不清时按需）。直通小改只写短记录，不做全套。
+- 需求单 `## 澄清` 写类型/模式、已知事实、已问已答、采用假设、待决。`flow --card R-xxx` 把它识别为「需求澄清」证据：空节、纯标题/加粗标签、仅 HTML 注释或空代码围栏不算；缺它只进 `missing` 并在 draft 时提示先澄清，不改变阶段、不阻断 `gate`。问题是否通俗、假设是否成立、验收是否充分由人审与独立审查判，机器不评分。
+- 不新增独立 LLM 服务、爬虫、问卷引擎或原型平台；本能力由卡片、Markdown 问卷包与现有 `flow` 承载。后续插件化/图侧栏/审查自动闭环另立需求。
+
 ## 发布检查
 
 `node tools/release.mjs check --tag <版本> --reviewed-head <sha>`：只读核对发布证据——注解 tag 与 R 号、tag 树 `docs/specs` / `docs/reviews` 为空、CHANGELOG 有本节与回滚、审查头到 tag 之间除整合文档外零改动、STATE 下一步；可选 `--bundle` 校验备份。`--cwd <dir>` 同其他工具，`--help` 打用法；`--json` 给同一份数据；未给 `--bundle` 时该行 `[跳过]`。
@@ -100,8 +108,9 @@ node tools/release.mjs check --tag v0.3.0 --reviewed-head bb2c6c0 --bundle .git/
 - [`design/git-commit.md`](<design/git-commit.md>) —— 提交面（stage / commit）的设计与接口契约
 - [`design/docs.md`](<design/docs.md>) —— 项目文档管理：七槽位、认领制、tag 即整合证明
 - [`design/diagrams.md`](<design/diagrams.md>) —— 图导：按阶段选图、`## 图示` 写法、留存与机器判不了什么
+- [`design/requirements/`](<design/requirements/>) —— 需求澄清：三档启用、四份初始问卷包、可选标准工程手段与记录约定
 - [`tools/`](<tools/>) —— 回执工具、gate、流程入口与契约测试
-- [`cards/`](<cards/>) —— 首批四张流程卡：需求范围 / 分批编码 / 代码审查 / 归档交付
+- [`cards/`](<cards/>) —— 五张流程卡：需求澄清 / 需求范围 / 分批编码 / 代码审查 / 归档交付（2-1 / 2-2 / 4-1 / 4-2 / 5-1）
 - `docs/specs/`、`docs/reviews/` —— 当前圈的过程文档，发布前整合删除
 - [`docs/decisions/`](<docs/decisions/>) —— 决策与判断（永不删）
 - [`CHANGELOG.md`](<CHANGELOG.md>) —— 版本记录与回滚命令
@@ -109,4 +118,4 @@ node tools/release.mjs check --tag v0.3.0 --reviewed-head bb2c6c0 --bundle .git/
 
 ## 当前没有的东西
 
-没有知识卡库（只有 `cards/` 四张流程卡）、没有 DSH 插件、没有其他项目接入、没有自动裁决、没有图渲染器或自动画图。连续四圈不改骨架已达成（v0.2.0–v0.5.0），R-007 再次零改骨架；R-007 作为 v0.6.0 G2 竖切后的首个真实需求，已按选图入口、取卡、分批建设、独立审查与发布清点走到交付（见 CHANGELOG v0.7.0）。
+没有知识卡库（只有 `cards/` 五张流程卡）、没有 DSH 插件、没有其他项目接入、没有自动裁决、没有图渲染器或自动画图、没有独立 LLM 问答服务或原型平台。连续四圈不改骨架已达成（v0.2.0–v0.5.0），R-007 再次零改骨架并已按 G2 流程走到交付（见 CHANGELOG v0.7.0）；R-008 需求澄清与定型建设中。

@@ -176,11 +176,12 @@ function tableHasContent(rows) {
     .some((row) => row.some((cell) => cell.replace(/[*_~`]+/g, '').trim() !== '' && !/^:?-{3,}:?$/.test(cell)));
 }
 
-/** 需求单 `## 图示` 是否有实际内容：有解释/理由/图内容；空行、HTML 注释、空代码围栏与纯标题/标签不算。 */
-export function hasDiagramDecision(text) {
+/** 需求单某二级节是否有实际内容：有解释/理由/图内容；空行、HTML 注释、空代码围栏与纯标题/标签不算。 */
+function sectionHasSubstance(text, heading) {
   if (!text) return false;
   const lines = text.split(/\r?\n/);
-  const start = lines.findIndex((line) => /^##\s*图示\s*$/.test(line.trim()));
+  const headingRe = new RegExp(`^##\\s*${heading}\\s*$`);
+  const start = lines.findIndex((line) => headingRe.test(line.trim()));
   if (start < 0) return false;
   const body = [];
   for (let i = start + 1; i < lines.length; i += 1) {
@@ -222,6 +223,14 @@ export function hasDiagramDecision(text) {
     if (isDiagramProseLine(trimmed)) return true;
   }
   return false;
+}
+
+export function hasDiagramDecision(text) {
+  return sectionHasSubstance(text, '图示');
+}
+
+export function hasClarification(text) {
+  return sectionHasSubstance(text, '澄清');
 }
 
 /** 已交付 = 该需求的提交被某个版本 tag 覆盖，且 tag 树 CHANGELOG 有本节（复用 trace 的 version 派生）。 */
@@ -275,6 +284,7 @@ export function buildFlow(root, card) {
   const approved = status === 'approved';
   const took = spec ? hasTakeCards(spec.text) : false;
   const diagramDecided = spec ? hasDiagramDecision(spec.text) : false;
+  const clarified = spec ? hasClarification(spec.text) : false;
   const reviewed = Boolean(review);
 
   let stage;
@@ -284,9 +294,13 @@ export function buildFlow(root, card) {
     next = '无（已交付）；继续时从想法池取下一个需求';
   } else if (!approved) {
     stage = '需求';
-    next = spec
-      ? '请用户批需求单；批准后把状态改为 approved 并落裁决区'
-      : '把意图写成需求单（现象/目标/验收/非目标/档位），提交用户批准';
+    if (!spec) {
+      next = '先读 2-1 需求澄清，把意图问清并写成含 ## 澄清 的需求单（现象/目标/验收/非目标/档位），再提交用户批准';
+    } else if (!clarified) {
+      next = '先读 2-1 需求澄清与 design/requirements/ 对应问卷包，把澄清记录写进需求单 ## 澄清，再请用户批需求单';
+    } else {
+      next = '请用户批需求单；批准后把状态改为 approved 并落裁决区';
+    }
   } else if (!took) {
     stage = '取卡';
     next = '读候选卡，在需求单 ## 取卡 写明所用卡号与理由';
@@ -306,6 +320,9 @@ export function buildFlow(root, card) {
 
   if (diagramDecided) have.push('图示取舍（需求单 ## 图示）');
   else missing.push('图示取舍（需求单 ## 图示：画什么 / 为何不画）');
+
+  if (clarified) have.push('需求澄清（需求单 ## 澄清）');
+  else missing.push('需求澄清（需求单 ## 澄清：类型 / 模式 / 已问已答 / 假设 / 待决）');
 
   if (took) have.push('取卡记录（需求单 ## 取卡）');
   else missing.push('取卡记录（需求单 ## 取卡：卡号与理由）');
