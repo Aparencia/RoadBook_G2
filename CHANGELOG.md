@@ -27,9 +27,10 @@
 ### 审查
 
 - 独立子代理 `reviewer-r008` 两轮只读复检：首轮退回 **must-fix 1 / should 4 / nit 1**；第二轮最终通过 **must-fix 0 / should 0 / nit 0**，旧 findings 全部核销、无新开项。审查头 `819f0ad`（R-008.6）；审查单定稿 `cb0808e`；定稿提交复跑 gate 为 tests 111/111、receipts 80/80、exit 0。
+- 发布清点补审：R-008.8（`e34fd7e`）修复链接测试硬读将被发布清点删除的需求单问题；独立 reviewer 追加补审通过（补审头 `e34fd7e`，must-fix 0 / should 0 / nit 0；过程单存在与不存在时坏链负控均真红），最终以补审头 `e34fd7e` 作为审查头守卫基线。
 - 首轮关闭摘要：F1/F2 `scanMarkdown` 状态化处理 HTML 注释/未闭合注释/代码围栏，只把真实 `## 澄清` 标题当章界，格式标签空壳不算正文；F3 问卷测试逐行校验四列非空非占位、文件树矩阵档位与相对链接，重做首轮清空变异已真红；F4 将「五条硬条件」改「四条」；F5 提问预算统一到 2-1 每轮 ≤3；F6 两处 Mermaid 改为「missing / next 提示」。独立复检 18 个空壳/负例均 false、9 个真实记录均 true，未引入阶段或只读回归。
 - 残余：无 R-008 审查残余。R-006/R-007 旧残余仍留 IDEAS；发布后竖切首跑（用 R-008 能力细化插件化/图侧栏/审查自动闭环）尚未到期，记入 STATE 未决，不冒充已完成。
-- 过程文档随发布整合删除：审查单 `git show cb0808e:docs/reviews/R-008.md`；需求单最终版 `git show cb0808e:docs/specs/R-008.md`。
+- 过程文档随发布整合删除：审查单 `git show cb0808e:docs/reviews/R-008.md`；补审单 `git show 14f64fd:docs/reviews/R-008-addendum.md`；需求单最终版 `git show cb0808e:docs/specs/R-008.md`。
 
 ### 回滚
 
