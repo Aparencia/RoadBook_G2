@@ -33,8 +33,8 @@ flowchart LR
     GT["git.mjs + trace.mjs<br/>仓库状态 / 历史 / 版本派生"]
   end
   subgraph FACTS["仓库事实（只读）"]
-    DOC[("docs/specs、docs/decisions<br/>需求单 ## 图示 / 决策图")]
-    GUIDE[("cards/、design/diagrams.md<br/>流程卡与使用指南")]
+    DOC[("docs/specs、docs/reviews、STATE、IDEAS<br/>过程文档与状态")]
+    CARDS[("cards/<br/>阶段候选卡")]
     HIST[("git 历史 / tag / CHANGELOG")]
   end
   subgraph TEST["契约测试 tools/test/"]
@@ -48,13 +48,12 @@ flowchart LR
   FLOW --> CAT
   FLOW --> GT
   FLOW --> DOC
-  FLOW --> GUIDE
+  FLOW --> CARDS
   GT --> HIST
   T1 -->|"spawn CLI"| DG
   T2 -->|"spawn CLI"| FL
   T2 -->|"spawn CLI"| DG
   T0 -.->|"回归"| FL
-  T0 -.->|"回归"| DG
 ```
 
 边界：全链路单进程、本地 Node，无数据库、无网络、无常驻服务；`diagram` 不写任何文件，`flow` 只读仓库。
