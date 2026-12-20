@@ -1,6 +1,6 @@
 # RoadBook 2G
 
-**状态**：**v0.6.0（2026-12-16）已发布**：v0.1.0 骨架 + v0.2.0 docs doctor + v0.3.0 圈迹数据层 + v0.4.0 发布证据链 + v0.5.0 圈迹想法多来源匹配 + v0.6.0 G2 竖切（四张流程卡 + 只读 flow 入口）；`v0.2.0..v0.5.0` 骨架零改动。下一步待意图：R-007 竖切验收第一跑——从 IDEAS 取一条真实需求，用新流程走到交付。`node tools/gate.mjs` 是"完成"的唯一入口，88 条契约测试。版本与回滚见 [CHANGELOG.md](<CHANGELOG.md>)。
+**状态**：**R-007 图导建设中**（基于 `v0.6.0`）：六类选图目录 `tools/diagram.mjs` 与 `flow` 的阶段图提示/`## 图示` 证据已落地；流程卡、指南与 R-007 留存图待一起受审，独立审查与发布尚未完成。`node tools/gate.mjs` 是"完成"的唯一入口，99 条契约测试。版本与回滚见 [CHANGELOG.md](<CHANGELOG.md>)。
 
 ## 这是什么
 
@@ -30,7 +30,7 @@ node tools/receipt.mjs commit --expect-tree <stage 输出的树> --card R-001 --
 node tools/receipt.mjs show --rev HEAD
 ```
 
-自检：`node --test tools/test/`（88 条，含负控）。
+自检：`node --test tools/test/`（99 条，含负控）。
 
 ## 文档体检
 
@@ -62,6 +62,22 @@ node tools/flow.mjs --card R-005 --json
 
 首批四张流程卡在 `cards/`，中文单源，重写自 v1 的 2-2 需求范围、4-1 分批编码、4-2 代码审查、5-1 归档；每张头部有阶段、触发、产物、出口、出处。开工先跑入口，按卡号读原文。
 
+## 图导（按阶段选图）
+
+`node tools/diagram.mjs` 是只读选图目录：按六类开发阶段列出常见图，每条写清「回答什么问题、何时优先用」。`--phase` 只看一类，`--stage` 按 RoadBook 阶段取建议，`--json` 给同一份数据。完整目录以命令为准，怎么选、写到哪、哪些要留存见 [design/diagrams.md](<design/diagrams.md>)。
+
+```
+node tools/diagram.mjs
+node tools/diagram.mjs --phase 详细/程序设计
+node tools/diagram.mjs --stage 建设
+node tools/diagram.mjs --stage 审查 --json
+```
+
+- `node tools/flow.mjs --card R-xxx` 的文本多一行 `图：` 提示（含阶段图类与命令），`--json` 多 `diagrams` 数组（当前阶段对应的图类对象）；阶段判定不变。
+- 需求单 `## 图示` 写清画什么（Mermaid 源码或等价纯文本）或「不画：理由」。`flow` 把它识别为「图示取舍」证据：缺失、仅 HTML 注释、仅空代码围栏只记入 `missing`，不改变阶段、不阻断 `gate`。机器只判有没有写取舍，不判图好不好、准不准。
+- 四张流程卡已接上动作：`2-2` 在报批前选图，`4-1` 让图跟实现一起改，`4-2` 核对图与 diff/代码一致，`5-1` 留存复用图并回流。R-007 的实走图见 [docs/decisions/2026-12-20_diagram-first.md](<docs/decisions/2026-12-20_diagram-first.md>)。
+- 不安装/不调用 Mermaid、Graphviz 等第三方渲染器；图以 Markdown 里的源码进 git，不声称已做视觉渲染验证。`diagram` 与 `flow` 均只读。
+
 ## 发布检查
 
 `node tools/release.mjs check --tag <版本> --reviewed-head <sha>`：只读核对发布证据——注解 tag 与 R 号、tag 树 `docs/specs` / `docs/reviews` 为空、CHANGELOG 有本节与回滚、审查头到 tag 之间除整合文档外零改动、STATE 下一步；可选 `--bundle` 校验备份。`--cwd <dir>` 同其他工具，`--help` 打用法；`--json` 给同一份数据；未给 `--bundle` 时该行 `[跳过]`。
@@ -83,6 +99,7 @@ node tools/release.mjs check --tag v0.3.0 --reviewed-head bb2c6c0 --bundle .git/
 - [`design/git-files.md`](<design/git-files.md>) —— git 文件管理与提交回执的总设计
 - [`design/git-commit.md`](<design/git-commit.md>) —— 提交面（stage / commit）的设计与接口契约
 - [`design/docs.md`](<design/docs.md>) —— 项目文档管理：七槽位、认领制、tag 即整合证明
+- [`design/diagrams.md`](<design/diagrams.md>) —— 图导：按阶段选图、`## 图示` 写法、留存与机器判不了什么
 - [`tools/`](<tools/>) —— 回执工具、gate、流程入口与契约测试
 - [`cards/`](<cards/>) —— 首批四张流程卡：需求范围 / 分批编码 / 代码审查 / 归档交付
 - `docs/specs/`、`docs/reviews/` —— 当前圈的过程文档，发布前整合删除
@@ -92,4 +109,4 @@ node tools/release.mjs check --tag v0.3.0 --reviewed-head bb2c6c0 --bundle .git/
 
 ## 当前没有的东西
 
-没有知识卡库（只有 `cards/` 四张流程卡）、没有 DSH 插件、没有其他项目接入、没有自动裁决。连续四圈不改骨架已达成（v0.2.0–v0.5.0）；v0.6.0 的 G2 竖切成不成立，看 R-007 是否用这条流程真实交付。
+没有知识卡库（只有 `cards/` 四张流程卡）、没有 DSH 插件、没有其他项目接入、没有自动裁决、没有图渲染器或自动画图。连续四圈不改骨架已达成（v0.2.0–v0.5.0）；v0.6.0 的 G2 竖切成不成立，看 R-007 是否用这条流程真实交付（当前建设中）。
