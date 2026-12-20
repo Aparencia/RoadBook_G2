@@ -116,19 +116,22 @@ function isDiagramProseLine(line) {
   if (/^([-*_])(?:\s*\1){2,}$/.test(raw)) return false;
   if (/^=+\s*$/.test(raw)) return false;
   if (raw.includes('|') && raw.includes('-') && /^\|?[\s:|-]+\|?$/.test(raw)) return false;
-  const cleaned = raw
+  const content = raw
     .replace(/^(?:>\s*)+/, '')
     .replace(/^(?:[-*+]|\d+[.)])\s+/, '')
     .replace(/^\[[ xX]\]\s+/, '')
-    .replace(/[*_~`]+/g, '')
-    .trim()
-    .replace(/[：:]\s*$/, '')
     .trim();
-  if (!cleaned) return false;
   if ((raw.match(/\|/g) ?? []).length >= 2) return true; // 表格数据行
-  if (/[:：]\s*\S/.test(cleaned)) return true; // 标签：有正文（含「不画：理由」）
-  if (/[。；;，,！？!?]/.test(cleaned)) return true; // 完整陈述或理由
-  return [...cleaned].length >= 24; // 只有较长散文才不依赖标点，短标签/小标题不算
+  const probe = content.replace(/[。；;，,！？!?：:\s]+$/, '').trim();
+  if (!probe) return false;
+  if (/^`[^`]+`$/.test(probe)) return false; // 整行只是行内代码标签
+  const emphasisOnly = /^(\*\*|__|\*|_)[^*_]+\1$/.test(probe); // 整行被加粗/斜体包住
+  const plain = probe.replace(/[*_~`]+/g, '').trim();
+  if (!plain) return false;
+  if (/[:：]\s*[^\s。；;，,！？!?：:]/.test(plain)) return true; // 标签：有正文（含「不画：理由」）
+  if (/[。；;，,！？!?]/.test(content)) return [...plain].length >= 8; // 成句/理由，排除「用例图。」式空壳
+  if (emphasisOnly) return false; // 没有冒号正文/句读的长加粗标签也不猜成正文
+  return [...plain].length >= 24; // 只有较长散文才不依赖标点，短标签/小标题不算
 }
 
 /** 需求单 `## 图示` 是否有实际内容：有解释/理由/图内容；空行、HTML 注释、空代码围栏与纯标题/标签不算。 */
