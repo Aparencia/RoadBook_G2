@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { git } from './git.mjs';
 import { findVersion, readRepo } from './trace.mjs';
-import { phasesForStage } from './diagrams.mjs';
+import { PHASES, phasesForStage } from './diagrams.mjs';
 
 export const CARD_RE = /^R-\d+$/;
 
@@ -108,30 +108,72 @@ export function hasTakeCards(text) {
   return body.join('\n').replace(/<!--[\s\S]*?-->/g, '').trim().length > 0;
 }
 
-/** `## 图示` 里一行正文是否承载实际内容；纯 Markdown 标题、分隔线、加粗标签不算。 */
+const normalizeLabel = (value) => value.replace(/\s+/g, '').toLowerCase();
+
+/** 图目录里的名称（含去括注、斜杠拆分）只是标签，不是图示取舍的正文。 */
+const DIAGRAM_LABELS = (() => {
+  const labels = new Set();
+  for (const entry of PHASES) {
+    for (const item of entry.diagrams) {
+      for (const variant of [item.name, item.name.replace(/（[^）]*）/g, '')]) {
+        const whole = normalizeLabel(variant);
+        if (whole) labels.add(whole);
+        for (const part of variant.split('/')) {
+          const key = normalizeLabel(part);
+          if (key) labels.add(key);
+        }
+      }
+    }
+  }
+  return labels;
+})();
+
+/** `## 图示` 里一行正文是否承载实际内容；纯 Markdown 标题、分隔线、整行标签/加粗空壳不算。 */
 function isDiagramProseLine(line) {
   const raw = line.trim();
   if (!raw) return false;
-  if (/^#{1,6}(?:\s|$)/.test(raw)) return false;
-  if (/^([-*_])(?:\s*\1){2,}$/.test(raw)) return false;
+  const unquoted = raw.replace(/^(?:>\s*)+/, '').trim();
+  if (/^#{1,6}(?:\s|$)/.test(unquoted)) return false;
   if (/^=+\s*$/.test(raw)) return false;
-  if (raw.includes('|') && raw.includes('-') && /^\|?[\s:|-]+\|?$/.test(raw)) return false;
-  const content = raw
-    .replace(/^(?:>\s*)+/, '')
+  if (/^([-*_])(?:\s*\1){2,}$/.test(raw)) return false;
+  const content = unquoted
     .replace(/^(?:[-*+]|\d+[.)])\s+/, '')
     .replace(/^\[[ xX]\]\s+/, '')
     .trim();
-  if ((raw.match(/\|/g) ?? []).length >= 2) return true; // 表格数据行
+  if (!content) return false;
   const probe = content.replace(/[。；;，,！？!?：:\s]+$/, '').trim();
   if (!probe) return false;
-  if (/^`[^`]+`$/.test(probe)) return false; // 整行只是行内代码标签
-  const emphasisOnly = /^(\*\*|__|\*|_)[^*_]+\1$/.test(probe); // 整行被加粗/斜体包住
-  const plain = probe.replace(/[*_~`]+/g, '').trim();
-  if (!plain) return false;
-  if (/[:：]\s*[^\s。；;，,！？!?：:]/.test(plain)) return true; // 标签：有正文（含「不画：理由」）
-  if (/[。；;，,！？!?]/.test(content)) return [...plain].length >= 8; // 成句/理由，排除「用例图。」式空壳
-  if (emphasisOnly) return false; // 没有冒号正文/句读的长加粗标签也不猜成正文
-  return [...plain].length >= 24; // 只有较长散文才不依赖标点，短标签/小标题不算
+
+  const emphasis = /^(\*\*|__|\*|_)([^*_]+)\1$/.exec(probe);
+  if (emphasis) {
+    const inner = emphasis[2].replace(/[*_~`]+/g, '').trim();
+    if (!inner) return false;
+    if (/[:：]\s*[^\s。；;，,！？!?：:]/.test(inner)) return true; // **不画：理由**
+    if (/[；;，,！？!?]/.test(inner)) return true; // **不画，因为…。**：内部句读
+    return false; // 整行只是加粗/斜体的标签（含长标签、句号只在标签内）
+  }
+
+  const plain = content.replace(/[*_~`]+/g, '').trim();
+  const plainNoEnd = plain.replace(/[。；;，,！？!?：:\s]+$/g, '').trim();
+  if (!plainNoEnd) return false;
+  if (DIAGRAM_LABELS.has(normalizeLabel(plainNoEnd))) return false; // 只写图名/图名。
+  if (/(?:[:：])[。；;，,！？!?]*\s*$/.test(plain) && !/[:：]\s*[^\s。；;，,！？!?：:]/.test(plain)) return false; // 「不画：」式空标签
+  return true; // 其余非空正文都算写过取舍；质量由人判
+}
+
+function isTableLine(line) {
+  const text = line.trim();
+  return text.startsWith('|') && text.endsWith('|') && (text.match(/\|/g) ?? []).length >= 2;
+}
+
+/** 只有表头+分隔线或空单元格的 Markdown 表不算；至少一行有内容的数据行才算。 */
+function tableHasContent(rows) {
+  const cells = rows.map((row) => row.trim().slice(1, -1).split('|').map((cell) => cell.trim()));
+  const separator = cells.findIndex((row) => row.length > 0 && row.every((cell) => /^:?-{3,}:?$/.test(cell)));
+  if (separator < 1) return false;
+  return cells
+    .slice(separator + 1)
+    .some((row) => row.some((cell) => cell.replace(/[*_~`]+/g, '').trim() !== '' && !/^:?-{3,}:?$/.test(cell)));
 }
 
 /** 需求单 `## 图示` 是否有实际内容：有解释/理由/图内容；空行、HTML 注释、空代码围栏与纯标题/标签不算。 */
@@ -146,9 +188,10 @@ export function hasDiagramDecision(text) {
     body.push(lines[i]);
   }
   const visible = body.join('\n').replace(/<!--[\s\S]*?-->/g, '');
+  const out = visible.split(/\r?\n/);
   let fence = null;
-  for (const raw of visible.split(/\r?\n/)) {
-    const trimmed = raw.trim();
+  for (let i = 0; i < out.length; i += 1) {
+    const trimmed = out[i].trim();
     const marker = /^(`{3,}|~{3,})/.exec(trimmed);
     if (marker) {
       if (!fence) {
@@ -162,6 +205,18 @@ export function hasDiagramDecision(text) {
     }
     if (fence) {
       if (trimmed !== '') return true; // 围栏内有真实图/代码内容
+      continue;
+    }
+    if (!trimmed) continue;
+    if (/^(?:=+|-+)\s*$/.test((out[i + 1] ?? '').trim())) continue; // Setext 标题的正文行
+    if (isTableLine(trimmed)) {
+      const rows = [];
+      while (i < out.length && isTableLine(out[i])) {
+        rows.push(out[i]);
+        i += 1;
+      }
+      i -= 1;
+      if (tableHasContent(rows)) return true;
       continue;
     }
     if (isDiagramProseLine(trimmed)) return true;

@@ -55,13 +55,27 @@ function diagramBlock(mode) {
   if (mode === 'bulletLabel') return ['', '## 图示', '', '- **用例图**：'];
   if (mode === 'boldLabelPeriod') return ['', '## 图示', '', '**用例图**。'];
   if (mode === 'plainLabelPeriod') return ['', '## 图示', '', '用例图。'];
+  if (mode === 'longHeading') {
+    return ['', '## 图示', '', '### 这是一个超过二十四个字符的纯 Markdown 标题用来占位且不应该被当作正文内容'];
+  }
   if (mode === 'longBoldLabel') {
     return ['', '## 图示', '', '**实体关系图（数据库设计阶段）用来占位但没有任何正文说明的长标签**'];
   }
+  if (mode === 'longBoldLabelWithPeriod') {
+    return ['', '## 图示', '', '**实体关系图（数据库设计阶段）用来占位但没有任何正文说明的长标签。**'];
+  }
+  if (mode === 'emptyTable') return ['', '## 图示', '', '| 候选图 | 决定 |', '| --- | --- |'];
+  if (mode === 'emptyTablePipes') return ['', '## 图示', '', '| | |'];
   if (mode === 'reason') {
     return ['', '## 图示', '', '- 用例图：不画。理由：纯静态目录，没有角色与用例边界需要建模。'];
   }
   if (mode === 'boldReason') return ['', '## 图示', '', '**不画：无持久化数据**'];
+  if (mode === 'shortCommaReason') return ['', '## 图示', '', '- 不画，无数据库。'];
+  if (mode === 'shortPlainReason') return ['', '## 图示', '', '无数据库。'];
+  if (mode === 'unfencedAscii') return ['', '## 图示', '', 'A --> B'];
+  if (mode === 'tableData') {
+    return ['', '## 图示', '', '| 候选图 | 决定 |', '| --- | --- |', '| 用例图 | 画：回答角色什么目标 |'];
+  }
   if (mode === 'mermaid') {
     return ['', '## 图示', '', '```mermaid', 'flowchart LR', '  A["需求"] --> B["图示取舍"]', '```'];
   }
@@ -184,7 +198,11 @@ test('图示取舍：缺失、仅注释、空围栏、空壳标题/标签都记�
     'bulletLabel',
     'boldLabelPeriod',
     'plainLabelPeriod',
+    'longHeading',
     'longBoldLabel',
+    'longBoldLabelWithPeriod',
+    'emptyTable',
+    'emptyTablePipes',
   ]) {
     const repo = flowRepo('draft', 'none');
     writeFile(repo, 'docs/specs/R-007.md', specText({ status: 'draft', diagram: mode }));
@@ -197,7 +215,15 @@ test('图示取舍：缺失、仅注释、空围栏、空壳标题/标签都记�
 });
 
 test('图示取舍：不画理由或真实图内容算已有；缺它不改建设/审查阶段', () => {
-  for (const mode of ['reason', 'boldReason', 'mermaid']) {
+  for (const mode of [
+    'reason',
+    'boldReason',
+    'shortCommaReason',
+    'shortPlainReason',
+    'unfencedAscii',
+    'tableData',
+    'mermaid',
+  ]) {
     const repo = flowRepo('draft', 'none');
     writeFile(repo, 'docs/specs/R-007.md', specText({ status: 'draft', diagram: mode }));
     const { data } = flowJson(repo);
