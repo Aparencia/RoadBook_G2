@@ -1,6 +1,6 @@
 # RoadBook 2G
 
-**状态**：**R-008 需求澄清与定型建设中**（基于 `v0.7.0`）：`2-1 需求澄清` 卡、四份初始问卷包、`## 澄清` 接入 flow 与 `2-2` 已落地；独立审查与发布尚未完成。`node tools/gate.mjs` 是"完成"的唯一入口，109 条契约测试。版本与回滚见 [CHANGELOG.md](<CHANGELOG.md>)。
+**状态**：**R-008 需求澄清与定型建设中**（基于 `v0.7.0`）：`2-1 需求澄清` 卡、四份初始问卷包、`## 澄清` 接入 flow 与 `2-2` 已落地；独立审查与发布尚未完成。`node tools/gate.mjs` 是"完成"的唯一入口，111 条契约测试。版本与回滚见 [CHANGELOG.md](<CHANGELOG.md>)。
 
 ## 这是什么
 
@@ -30,7 +30,7 @@ node tools/receipt.mjs commit --expect-tree <stage 输出的树> --card R-001 --
 node tools/receipt.mjs show --rev HEAD
 ```
 
-自检：`node --test tools/test/`（109 条，含负控）。
+自检：`node --test tools/test/`（111 条，含负控）。
 
 ## 文档体检
 

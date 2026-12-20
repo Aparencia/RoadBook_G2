@@ -128,8 +128,13 @@ const DIAGRAM_LABELS = (() => {
   return labels;
 })();
 
-/** `## 图示` 里一行正文是否承载实际内容；纯 Markdown 标题、分隔线、整行标签/加粗空壳不算。 */
-function isDiagramProseLine(line) {
+/** 需求澄清的格式标签：整行只有这些词（可带句号/冒号）不算写了事实或决定。 */
+const SECTION_LABELS = new Set(
+  ['已知事实', '已问已答', '采用假设', '采用假设（默认）', '采用假设(默认)', '待决', '待决项', '假设', '类型', '澄清模式', '模式', '启用', '未启用', '事实', '问答', '已答'].map(normalizeLabel),
+);
+
+/** 某一节里一行正文是否承载实际内容；纯 Markdown 标题、分隔线、整行格式标签/加粗空壳不算。 */
+function isSectionProseLine(line) {
   const raw = line.trim();
   if (!raw) return false;
   const unquoted = raw.replace(/^(?:>\s*)+/, '').trim();
@@ -156,7 +161,8 @@ function isDiagramProseLine(line) {
   const plain = content.replace(/[*_~`]+/g, '').trim();
   const plainNoEnd = plain.replace(/[。；;，,！？!?：:\s]+$/g, '').trim();
   if (!plainNoEnd) return false;
-  if (DIAGRAM_LABELS.has(normalizeLabel(plainNoEnd))) return false; // 只写图名/图名。
+  const label = normalizeLabel(plainNoEnd);
+  if (DIAGRAM_LABELS.has(label) || SECTION_LABELS.has(label)) return false; // 只写图名/格式标签
   if (/(?:[:：])[。；;，,！？!?]*\s*$/.test(plain) && !/[:：]\s*[^\s。；;，,！？!?：:]/.test(plain)) return false; // 「不画：」式空标签
   return true; // 其余非空正文都算写过取舍；质量由人判
 }
@@ -176,51 +182,98 @@ function tableHasContent(rows) {
     .some((row) => row.some((cell) => cell.replace(/[*_~`]+/g, '').trim() !== '' && !/^:?-{3,}:?$/.test(cell)));
 }
 
+/**
+ * 状态化扫描 Markdown：HTML 注释（含未闭合到文末）不是正文，注释里的标题/围栏不生效；
+ * 代码围栏内的 `## 标题` 也只是模板内容，围栏内非空行单独标记供“真实图/代码内容”正控。
+ */
+function scanMarkdown(text) {
+  const entries = [];
+  let fence = null;
+  let inComment = false;
+  for (const raw of text.split(/\r?\n/)) {
+    const trimmedRaw = raw.trim();
+    if (fence) {
+      const closes = trimmedRaw.length >= 3 && [...trimmedRaw].every((ch) => ch === fence);
+      if (closes) {
+        entries.push({ kind: 'fence', text: '' });
+        fence = null;
+      } else {
+        entries.push({ kind: 'fenceContent', text: raw });
+      }
+      continue;
+    }
+
+    let out = '';
+    let i = 0;
+    while (i < raw.length) {
+      if (inComment) {
+        const end = raw.indexOf('-->', i);
+        if (end < 0) {
+          i = raw.length;
+          break;
+        }
+        inComment = false;
+        i = end + 3;
+      } else {
+        const start = raw.indexOf('<!--', i);
+        if (start < 0) {
+          out += raw.slice(i);
+          break;
+        }
+        out += raw.slice(i, start);
+        inComment = true;
+        i = start + 4;
+      }
+    }
+
+    const open = /^(`{3,}|~{3,})/.exec(out.trim());
+    if (open) {
+      fence = open[1][0];
+      entries.push({ kind: 'fence', text: '' });
+    } else {
+      entries.push({ kind: 'text', text: out });
+    }
+  }
+  return entries;
+}
+
 /** 需求单某二级节是否有实际内容：有解释/理由/图内容；空行、HTML 注释、空代码围栏与纯标题/标签不算。 */
 function sectionHasSubstance(text, heading) {
   if (!text) return false;
-  const lines = text.split(/\r?\n/);
+  const entries = scanMarkdown(text);
   const headingRe = new RegExp(`^##\\s*${heading}\\s*$`);
-  const start = lines.findIndex((line) => headingRe.test(line.trim()));
+  const start = entries.findIndex((entry) => entry.kind === 'text' && headingRe.test(entry.text.trim()));
   if (start < 0) return false;
-  const body = [];
-  for (let i = start + 1; i < lines.length; i += 1) {
-    if (/^##\s+/.test(lines[i])) break;
-    body.push(lines[i]);
-  }
-  const visible = body.join('\n').replace(/<!--[\s\S]*?-->/g, '');
-  const out = visible.split(/\r?\n/);
-  let fence = null;
-  for (let i = 0; i < out.length; i += 1) {
-    const trimmed = out[i].trim();
-    const marker = /^(`{3,}|~{3,})/.exec(trimmed);
-    if (marker) {
-      if (!fence) {
-        fence = marker[1][0];
-        continue;
-      }
-      if (fence === marker[1][0]) {
-        fence = null;
-        continue;
-      }
+  let end = entries.length;
+  for (let i = start + 1; i < entries.length; i += 1) {
+    if (entries[i].kind === 'text' && /^##\s+/.test(entries[i].text.trim())) {
+      end = i;
+      break;
     }
-    if (fence) {
-      if (trimmed !== '') return true; // 围栏内有真实图/代码内容
+  }
+  const body = entries.slice(start + 1, end);
+  for (let i = 0; i < body.length; i += 1) {
+    const entry = body[i];
+    if (entry.kind === 'fenceContent') {
+      if (entry.text.trim() !== '') return true; // 围栏内有真实图/代码内容
       continue;
     }
+    if (entry.kind !== 'text') continue;
+    const trimmed = entry.text.trim();
     if (!trimmed) continue;
-    if (/^(?:=+|-+)\s*$/.test((out[i + 1] ?? '').trim())) continue; // Setext 标题的正文行
+    if (body[i + 1]?.kind === 'text' && /^(?:=+|-+)\s*$/.test(body[i + 1].text.trim())) continue; // Setext 标题的正文行
     if (isTableLine(trimmed)) {
       const rows = [];
-      while (i < out.length && isTableLine(out[i])) {
-        rows.push(out[i]);
-        i += 1;
+      let k = i;
+      while (k < body.length && body[k].kind === 'text' && isTableLine(body[k].text)) {
+        rows.push(body[k].text);
+        k += 1;
       }
-      i -= 1;
+      i = k - 1;
       if (tableHasContent(rows)) return true;
       continue;
     }
-    if (isDiagramProseLine(trimmed)) return true;
+    if (isSectionProseLine(trimmed)) return true;
   }
   return false;
 }

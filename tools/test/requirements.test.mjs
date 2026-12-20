@@ -15,6 +15,32 @@ function read(rel) {
   return fs.readFileSync(path.join(ROOT, rel), 'utf8');
 }
 
+function tablesOf(text) {
+  const blocks = [];
+  let cur = [];
+  for (const line of text.split(/\r?\n/)) {
+    if (/^\s*\|/.test(line)) cur.push(line.trim());
+    else if (cur.length > 0) {
+      blocks.push(cur);
+      cur = [];
+    }
+  }
+  if (cur.length > 0) blocks.push(cur);
+  return blocks
+    .filter((block) => block.length >= 2)
+    .map((block) => ({
+      header: block[0].slice(1, -1).split('|').map((cell) => cell.trim()),
+      rows: block.slice(2).map((line) => line.slice(1, -1).split('|').map((cell) => cell.trim())),
+    }));
+}
+
+const PLACEHOLDERS = new Set(['', '—', '–', '-', '--', '/', 'n/a', 'todo', 'tbd', '无', '待定']);
+
+function substantive(cell) {
+  const value = cell.replace(/[*_`]+/g, '').trim();
+  return !PLACEHOLDERS.has(value.toLowerCase()) && /[\p{L}\p{N}]/u.test(value);
+}
+
 test('澄清卡：2-1 被 loadCards 识别，五字段齐，阶段为需求', () => {
   const cards = loadCards(ROOT);
   const card = cards.find((entry) => entry.id === '2-1');
@@ -61,6 +87,23 @@ test('问卷包：README 与四包存在，每包是候选清单而非强制卷�
       assert.ok(text.includes(column), `${file} 缺列/约定：${column}`);
     }
     assert.ok(text.includes('候选'), `${file} 未说明是候选清单`);
+
+    const questionTables = tablesOf(text).filter((table) => table.header.some((cell) => cell.includes('推荐默认')));
+    assert.ok(questionTables.length > 0, `${file} 缺问题表`);
+    let total = 0;
+    for (const table of questionTables) {
+      const column = (label) => table.header.findIndex((cell) => cell.includes(label));
+      const idx = ['通俗问法', '为什么问', '推荐默认', '何时跳过'].map(column);
+      for (const at of idx) assert.ok(at >= 0, `${file} 问题表缺列：${table.header.join(' / ')}`);
+      for (const [rowIndex, row] of table.rows.entries()) {
+        total += 1;
+        assert.equal(row.length, table.header.length, `${file} 第 ${rowIndex + 1} 行列数不符`);
+        for (const at of idx) {
+          assert.ok(substantive(row[at]), `${file} 第 ${rowIndex + 1} 行 ${table.header[at]} 为空/占位`);
+        }
+      }
+    }
+    assert.ok(total >= 8, `${file} 候选问题过少（${total}）`);
   }
 });
 
@@ -89,4 +132,45 @@ test('问卷包覆盖：通用验收边界、界面文件树矩阵、插件持�
       assert.ok(text.includes(needle), `${file} 覆盖缺：${needle}`);
     }
   }
+});
+
+test('界面包：文件树默认交互矩阵逐行有默认建议，且用到 默认要/可选/首版不做', () => {
+  const text = read(`${PACK_DIR}/ui-visual.md`);
+  const matrix = tablesOf(text).find((table) => table.header.some((cell) => cell.includes('首版建议')));
+  assert.ok(matrix, '缺文件树默认交互矩阵');
+  assert.ok(matrix.rows.length >= 10, `文件树矩阵行数不足（${matrix.rows.length}）`);
+  const suggestionAt = matrix.header.findIndex((cell) => cell.includes('首版建议'));
+  for (const [rowIndex, row] of matrix.rows.entries()) {
+    assert.equal(row.length, matrix.header.length, `文件树矩阵第 ${rowIndex + 1} 行列数不符`);
+    for (const cell of row) assert.ok(substantive(cell), `文件树矩阵第 ${rowIndex + 1} 行有空/占位单元格`);
+    assert.match(row[suggestionAt], /默认要|可选|首版不做/, `文件树矩阵第 ${rowIndex + 1} 行缺首版建议档位`);
+  }
+});
+
+test('链接：本次新增/修改的需求文档相对链接全部可解析', () => {
+  const files = [
+    'README.md',
+    'docs/specs/R-008.md',
+    'cards/2-1-需求澄清.md',
+    'cards/2-2-需求范围.md',
+    `${PACK_DIR}/README.md`,
+    ...PACKS.map((file) => `${PACK_DIR}/${file}`),
+  ];
+  let checked = 0;
+  for (const rel of files) {
+    const abs = path.join(ROOT, rel);
+    const text = read(rel);
+    for (const match of text.matchAll(/\]\(([^)]+)\)/g)) {
+      let target = match[1].trim();
+      if (target.startsWith('<') && target.includes('>')) target = target.slice(1, target.indexOf('>'));
+      else target = target.split(/\s+/)[0];
+      if (/^(?:[a-z]+:|#)/i.test(target)) continue;
+      target = target.split('#')[0];
+      if (!target) continue;
+      const resolved = path.resolve(path.dirname(abs), decodeURIComponent(target));
+      assert.ok(fs.existsSync(resolved), `${rel} 坏链：${target}`);
+      checked += 1;
+    }
+  }
+  assert.ok(checked >= 25, `检查到的相对链接过少（${checked}）`);
 });

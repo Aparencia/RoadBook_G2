@@ -46,6 +46,15 @@ function clarifyBlock(mode) {
   if (mode === 'blank') return ['', '## 澄清', '', '   '];
   if (mode === 'comment') return ['', '## 澄清', '', '<!-- 以后补 -->'];
   if (mode === 'emptyFence') return ['', '## 澄清', '', '```', '```'];
+  if (mode === 'commentedSection') {
+    return ['', '<!--', '## 澄清', '', '- 类型：注释里的模板示例，不是本节内容。', '-->'];
+  }
+  if (mode === 'fencedTemplate') {
+    return ['', '```md', '## 澄清', '', '- 类型：围栏里的模板示例，不是本节内容。', '```'];
+  }
+  if (mode === 'unclosedComment') return ['', '## 澄清', '', '<!-- 待补'];
+  if (mode === 'plainLabelShell') return ['', '## 澄清', '', '已知事实', '待决'];
+  if (mode === 'plainLabelColons') return ['', '## 澄清', '', '类型：', '澄清模式：', '待决：'];
   if (mode === 'headingOnly') return ['', '## 澄清', '', '### 已知事实', '### 采用假设（默认）', '### 待决'];
   if (mode === 'boldLabel') return ['', '## 澄清', '', '**已知事实**', '**待决**'];
   if (mode === 'direct') {
@@ -166,7 +175,19 @@ function flowText(repo, card = 'R-008') {
 }
 
 test('澄清记录缺失或空壳：missing 报需求澄清，draft 仍需求且 next 先指向澄清', () => {
-  for (const mode of ['none', 'blank', 'comment', 'emptyFence', 'headingOnly', 'boldLabel']) {
+  for (const mode of [
+    'none',
+    'blank',
+    'comment',
+    'emptyFence',
+    'commentedSection',
+    'fencedTemplate',
+    'unclosedComment',
+    'plainLabelShell',
+    'plainLabelColons',
+    'headingOnly',
+    'boldLabel',
+  ]) {
     const repo = flowRepo('draft', 'none');
     writeFile(repo, 'docs/specs/R-008.md', specText({ status: 'draft', clarify: mode }));
     const { status, data } = flowJson(repo);
