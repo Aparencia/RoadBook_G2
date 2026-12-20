@@ -150,12 +150,13 @@ test('界面包：文件树默认交互矩阵逐行有默认建议，且用到 �
 test('链接：本次新增/修改的需求文档相对链接全部可解析', () => {
   const files = [
     'README.md',
-    'docs/specs/R-008.md',
     'cards/2-1-需求澄清.md',
     'cards/2-2-需求范围.md',
     `${PACK_DIR}/README.md`,
     ...PACKS.map((file) => `${PACK_DIR}/${file}`),
   ];
+  // 过程单在发布清点会被删除：存在时顺带查它的链接，发布后只查永久文档，不能让门禁依赖过程文件。
+  if (fs.existsSync(path.join(ROOT, 'docs/specs/R-008.md'))) files.push('docs/specs/R-008.md');
   let checked = 0;
   for (const rel of files) {
     const abs = path.join(ROOT, rel);
