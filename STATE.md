@@ -12,8 +12,8 @@
 
 - 当前需求：无（R-007 已发布）
 - 下一步：待意图（R-007 已交付；IDEAS 待排，含 R-006 残余与 R-007 F9）
-- 版本：v0.7.0（本笔发布，tag 指向本笔）
-- 锚点：v0.7.0（tag 指向本笔）
+- 版本：v0.7.0（2026-12-20 发布，tag 指向 76fc3ce）
+- 锚点：v0.7.0（tag 指向 76fc3ce）
 
 ## 记录区（agent）
 
@@ -25,10 +25,12 @@
 - 未决：
   1. R-007 审查残余 F9（非阻断，已入 IDEAS）：`isTableLine` 只认首尾都有 `|` 的 Markdown 表，无外侧管道的 GFM 空表头/分隔线会绕过空表判断；只影响非门禁的 `missing` 提示，按指南写法可用；用户已裁定接受残余。
   2. R-006 审查残余（已入 IDEAS）：S1 flow 只认精确 approved；S2 轻量 tag 也算已交付；S3 tag 打后续整合提交会漏判已交付；N1 空代码围栏算非空取卡记录。均留池未处理，不阻塞 v0.7.0。
-  3. 发布后待做：干净副本 gate、回滚演练、bundle 备份与 verify、release check（记入 R-007.14）。
+  3. 发布后证据（R-007.14）：干净 worktree 取自 tag `v0.7.0`（HEAD 76fc3ce），gate 退出 0（tests 99/99、receipts 72/72）；发布头 `76fc3ce` 在测试分支复跑 gate 同样 99/99、72/72；回滚演练 `git revert --no-commit v0.6.0..v0.7.0` exit 0，16 个文件，索引树 `bbe94649` 等于 `v0.6.0` 树，重置后干净；bundle `.git/backups/roadbook-2g-v0.7.0.bundle`（verify 通过、完整历史，含 10 refs：2 分支 + 7 个 tag + HEAD，本地非异地）；release check 六项全绿（tag/process/changelog/review-head/state/bundle，reviewed-head 406a212..v0.7.0：0 code paths）；`flow --card R-007` 判「已交付」、missing 为空。
   4. 执行留痕：R-007.3 后一次提交后复跑 gate 在既有 `release.test.mjs` 临时仓库 `git add` 遇 Windows `Permission denied`（tests 87/88、receipts 62/62）；单跑该文件 17/17 绿，其后全量 88/88、94/94、99/99 与审查者三轮复跑均绿；根因判不了，已另记 IDEAS，不当作任何回执的通过读数。
   5. 人验收：v0.1.0「继续」、R-002「批」、R-003「批」、R-004「是」、R-005「批（按 5 条验收建设）」与「发布 v0.5.0」、R-006「可以」（5 条验收）与「发布」、R-007 批准「批准 R-007，按单建设」与发布放行「接受残余，发布 v0.7.0」，均有记录；R-007 独立审查三轮最终 must-fix 0 / should 0 / nit 1（F9 非阻断）。
 - 最近完成：
+  - 2026-12-20 · R-007.14：发布后证据（干净副本 gate 99/99、72/72；发布头复跑 99/99、72/72；回滚演练 16 文件且树等于 v0.6.0；bundle verify 10 refs；release check 六项全绿；flow R-007 已交付）；版本/锚点按用户「接受残余，发布 v0.7.0」放行落笔。
+  - 2026-12-20 · R-007.13：发布 v0.7.0（图导；过程文档删除；注解 tag `v0.7.0` → 76fc3ce；bundle `.git/backups/roadbook-2g-v0.7.0.bundle`）。
   - 2026-12-20 · R-007.12：独立审查单定稿（三轮复检最终通过，must-fix 0 / should 0 / nit 1 F9 非阻断）；提交前 gate 99/99、70/70，提交后复跑 99/99、71/71。
   - 2026-12-20 · R-007.11：审查 F7/F8 收敛——图示取舍改剔空壳语义，补短理由、未围栏 ASCII、数据行表与长标题反例；gate 99/99、69/69。
   - 2026-12-20 · R-007.10：审查图/文档修复——DFD 按实读重画，补依赖直接边，时序按真实顺序，改实不画理由；gate 99/99、68/68。
