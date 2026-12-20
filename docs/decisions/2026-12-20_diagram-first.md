@@ -1,6 +1,6 @@
 # 2026-12-20 · 图导：按阶段选图，让图与实现互相核对（R-007）
 
-状态：已采纳（R-007 图导；随 v0.7.0 归档）｜ 来源：用户意图「在软件开发过程中尽可能使用图」与六类阶段示例；需求单见 `git show 4f79683:docs/specs/R-007.md`｜ 审查：独立审查单随发布清点删除，历史可回查
+状态：已采纳（R-007 图导；待随 v0.7.0 发布归档）｜ 来源：用户意图「在软件开发过程中尽可能使用图」与六类阶段示例；需求单 `docs/specs/R-007.md`（随发布清点删除，历史可回查）｜ 审查：独立审查单随发布清点删除，历史可回查
 
 ## 背景
 
@@ -13,7 +13,7 @@ RoadBook 2G 已有阶段入口 `flow` 与四张流程卡，但没有任何图示
 1. **一份目录，一条只读入口**：`tools/lib/diagrams.mjs` 是唯一数据源，按用户给的六类收录图；每项写 `question`（回答什么问题）与 `when`（何时优先用）。`node tools/diagram.mjs` 只做查看与筛选，不读需求单、不画图、不渲染、不写盘。
 2. **RoadBook 阶段映射固定、共享**：`需求→需求/分析`；`取卡→六类全部`；`建设→总体架构、详细程序、面向对象、数据库、测试维护`；`审查/已交付→测试/维护辅助`（审查同时复核建设图与实现）。`diagram --stage` 与 `flow` 调用同一份映射，不各维护一套。
 3. **把提示放在人会看见的地方**：`flow --card R-xxx` 的文本多一行 `图：…`，`--json` 多 `diagrams` 数组；原字段语义与阶段判定不变，`flow` 仍只读。
-4. **把取舍变成证据，而不是新门禁**：需求单新增 `## 图示`。有实际内容（图、解释或「不画：理由」）→ `flow` 的 `have` 含「图示取舍」；缺失、仅 HTML 注释或空代码围栏 → 进 `missing`。它不改变阶段、不让 `gate` 变红；机器只核对「做过取舍记录」。
+4. **把取舍变成证据，而不是新门禁**：需求单新增 `## 图示`。有实际内容（图、解释或「不画：理由」）→ `flow` 的 `have` 含「图示取舍」；缺失、仅纯标题/加粗标签、仅 HTML 注释或空代码围栏 → 进 `missing`。它不改变阶段、不让 `gate` 变红；机器只核对「做过取舍记录」。
 5. **四张卡闭环**：`2-2` 报批前选图；`4-1` 让图随结构/行为/测试变化同批更新；`4-2` 对照图与 diff/代码/测试，失真与误导要列 finding；`5-1` 把复用图与结论上移到决策/设计文档并在 CHANGELOG 回流。
 6. **不引入第三方渲染器**：图首选 Markdown 里的 Mermaid 源码，配合表格/树/ASCII；随 git 可 diff。未实际渲染就写未渲染，不把「源码在」说成「视觉验收通过」。
 
@@ -30,7 +30,12 @@ flowchart LR
   subgraph LIB["库 tools/lib/"]
     CAT["diagrams.mjs<br/>PHASES / STAGE_PHASES / STAGE_HINTS"]
     FLOW["flow.mjs<br/>buildFlow / hasDiagramDecision"]
-    GT["git.mjs + trace.mjs<br/>仓库状态 / 历史 / 版本派生"]
+    G["git.mjs<br/>git / repoRoot / resolveCommit"]
+    TR["trace.mjs<br/>findVersion / readRepo"]
+  end
+  subgraph BUILTIN["Node 内置模块"]
+    NP["node:path<br/>解析 --cwd 与路径"]
+    NF["node:fs<br/>读过程文件与卡"]
   end
   subgraph FACTS["仓库事实（只读）"]
     DOC[("docs/specs、docs/reviews、STATE、IDEAS<br/>过程文档与状态")]
@@ -45,15 +50,23 @@ flowchart LR
 
   DG --> CAT
   FL --> FLOW
+  FL --> CAT
+  FL --> G
+  FL --> NP
   FLOW --> CAT
-  FLOW --> GT
+  FLOW --> G
+  FLOW --> TR
+  FLOW --> NF
+  FLOW --> NP
   FLOW --> DOC
   FLOW --> CARDS
-  GT --> HIST
+  TR --> G
+  G --> HIST
   T1 -->|"spawn CLI"| DG
   T2 -->|"spawn CLI"| FL
   T2 -->|"spawn CLI"| DG
-  T0 -.->|"回归"| FL
+  T0 -.->|"回归 CLI"| FL
+  T0 -.->|"import loadCards 等"| FLOW
 ```
 
 边界：全链路单进程、本地 Node，无数据库、无网络、无常驻服务；`diagram` 不写任何文件，`flow` 只读仓库。
@@ -71,19 +84,24 @@ sequenceDiagram
   participant REPO as docs / cards / git
 
   U->>CLI: flow --card R-007 [--json]
-  CLI->>CLI: parseArgs 与需求号格式校验
+  CLI->>CLI: parseArgs；需求号格式；assertGit / repoRoot / resolveCommit
   CLI->>LIB: buildFlow(root, "R-007")
-  LIB->>REPO: 读 spec/review、STATE/IDEAS、cards、tag 历史
-  REPO-->>LIB: 文本与版本事实
-  LIB->>LIB: 派生 stage；hasDiagramDecision；hasTakeCards；releaseOf
+  LIB->>REPO: readLatestDoc(spec)、readLatestDoc(review)
+  LIB->>REPO: releaseOf → git tag / readRepo / findVersion
+  REPO-->>LIB: spec / review 文本、版本事实
+  LIB->>REPO: readStateOrIdeas：读 STATE；未命中再读 IDEAS
+  REPO-->>LIB: 状态与提及结果
+  LIB->>LIB: approved；hasTakeCards；hasDiagramDecision；派生 stage / next / have / missing
+  LIB->>REPO: loadCards(root) 读 cards/
+  REPO-->>LIB: 候选卡（按 stage 过滤）
   LIB->>CAT: phasesForStage(stage)
-  CAT-->>LIB: 当前阶段的图类对象（与 diagram --stage 同一份）
-  LIB-->>CLI: payload 增加 diagrams
+  CAT-->>LIB: 图类对象（与 diagram --stage 同源）
+  LIB-->>CLI: payload（含 diagrams 与原字段）
   alt 文本输出
-    CLI->>CAT: 取 STAGE_HINTS[stage]
+    CLI->>CAT: 取导入的 STAGE_HINTS[stage]
     CLI-->>U: 原字段 + 一行「图：…」
   else --json
-    CLI-->>U: 一行 JSON（多 diagrams；阶段语义不变）
+    CLI-->>U: 一行 JSON（原字段 + diagrams）
   end
 ```
 
@@ -150,9 +168,10 @@ flowchart TB
   D["tools/diagram.mjs<br/>main / render"]
   B["lib/flow.mjs<br/>buildFlow / hasDiagramDecision"]
   C["lib/diagrams.mjs<br/>PHASES / phasesForStage / STAGE_HINTS"]
-  G["lib/git.mjs"]
+  G["lib/git.mjs<br/>git / repoRoot / resolveCommit"]
   T["lib/trace.mjs<br/>findVersion / readRepo"]
-  FS["node:fs / node:path<br/>读 STATE、IDEAS、spec、cards"]
+  P["node:path<br/>CLI 解析 --cwd"]
+  FS["node:fs / node:path<br/>库内读文件、拼路径"]
 
   FT["tools/test/flow-diagrams.test.mjs"]
   DT["tools/test/diagram.test.mjs"]
@@ -160,6 +179,8 @@ flowchart TB
 
   F --> B
   F --> C
+  F --> G
+  F --> P
   B --> C
   B --> G
   B --> T
@@ -169,7 +190,8 @@ flowchart TB
   DT -->|"spawn"| D
   FT -->|"spawn"| F
   FT -->|"spawn"| D
-  OLD -.->|"回归"| F
+  OLD -->|"spawn CLI"| F
+  OLD -->|"import loadCards"| B
 ```
 
 ## 不画的候选与理由
@@ -178,7 +200,7 @@ flowchart TB
 
 | 候选图 | 决定 | 理由 |
 | :-- | :--: | :-- |
-| UML 类图 | 不画 | 实现是 ESM 模块导出的函数与冻结纯对象目录，没有 class、继承或类型层级；结构由架构图与调用图回答。 |
+| UML 类图 | 不画 | 实现是 ESM 模块导出的函数、冻结纯对象目录与少量内部错误类（如 `class UsageError extends Error`），没有领域模型类层次或需要建模的继承/多态关系；结构由架构图与调用图回答。 |
 | 对象图 | 不画 | 没有复杂对象实例关系或需要快照的可变对象图；图目录是静态常量。 |
 | 协作图/通信图 | 不画 | 调用是单进程同步函数调用，时序图与调用图已表达顺序和依赖，不重复画等价视图。 |
 | ER 图（实体-关系图） | 不画 | 图导不接数据库，没有持久化实体、关系或基数约束；知识目录是 JS 常量，事实在 git。 |
@@ -187,8 +209,9 @@ flowchart TB
 | 模块结构图（单列） | 并入图 1/图 5 | 模块拆分与依赖已由系统架构/组件图和调用图共同回答，不另画一张同信息的图。 |
 | 组件图（单列） | 并入图 1 | 图 1 用组件边界表达 CLI、库、仓库事实与测试，不再单列重复组件图。 |
 | HIPO 图 / 层次图 | 不画 | 没有待对齐的层次式功能分解或上下级包含关系；命令→库→文件的调用关系已由调用图说清。 |
-| N-S 图（盒图） / PAD 图（问题分析图） | 不画 | 没有需要专门表达嵌套结构化控制流或问题分解的算法；对应逻辑由状态图、判定表与代码直接表达。 |
-| 程序流程图 / 活动图（详细、面向对象两处收录） | 不画 | 图导是同步、短链路调用，没有并行分支或跨角色工作流；时序图 + 状态图 + 判定表已覆盖，不重复画等价流程。 |
+| N-S 图（盒图） / PAD 图（问题分析图） | 不画 | 没有需要专门表达嵌套结构化控制流或问题分解的算法；CLI 逻辑短小，直接读代码已足够，不硬套盒图或问题分析图。 |
+| 程序流程图 | 不画 | CLI 的控制流短小直白（参数循环、帮助提前返回、未知参数退出 2、文本/JSON 分支），代码即最短说明；时序图只画成功主链路，不拿它冒充程序控制流。若分支继续增多再补。 |
+| 活动图（详细、面向对象两处收录） | 不画 | 图导是本地同步短链路，没有并行分叉或跨角色工作流；状态图已表达开发循环，再画活动图只重复同一条单线流程。 |
 | 判定树 | 不画 | 规则用判定表穷举与互校更清楚；没有需要逐层收窄的树形决策。 |
 | 控制流图 / 程序依赖图 | 不画 | 本次没有复杂环路/切片需求；测试用真实正反控与实跑输出取证，影响面由调用图说明。 |
 

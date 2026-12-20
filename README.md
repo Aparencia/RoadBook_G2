@@ -74,7 +74,7 @@ node tools/diagram.mjs --stage 审查 --json
 ```
 
 - `node tools/flow.mjs --card R-xxx` 的文本多一行 `图：` 提示（含阶段图类与命令），`--json` 多 `diagrams` 数组（当前阶段对应的图类对象）；阶段判定不变。
-- 需求单 `## 图示` 写清画什么（Mermaid 源码或等价纯文本）或「不画：理由」。`flow` 把它识别为「图示取舍」证据：缺失、仅 HTML 注释、仅空代码围栏只记入 `missing`，不改变阶段、不阻断 `gate`。机器只判有没有写取舍，不判图好不好、准不准。
+- 需求单 `## 图示` 写清画什么（Mermaid 源码或等价纯文本）或「不画：理由」。`flow` 把它识别为「图示取舍」证据：缺失、仅标题/加粗标签、仅 HTML 注释、仅空代码围栏只记入 `missing`，不改变阶段、不阻断 `gate`。机器只判有没有写取舍，不判图好不好、准不准。
 - 四张流程卡已接上动作：`2-2` 在报批前选图，`4-1` 让图跟实现一起改，`4-2` 核对图与 diff/代码一致，`5-1` 留存复用图并回流。R-007 的实走图见 [docs/decisions/2026-12-20_diagram-first.md](<docs/decisions/2026-12-20_diagram-first.md>)。
 - 不安装/不调用 Mermaid、Graphviz 等第三方渲染器；图以 Markdown 里的源码进 git，不声称已做视觉渲染验证。`diagram` 与 `flow` 均只读。
 
