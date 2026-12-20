@@ -108,7 +108,30 @@ export function hasTakeCards(text) {
   return body.join('\n').replace(/<!--[\s\S]*?-->/g, '').trim().length > 0;
 }
 
-/** 需求单 `## 图示` 是否有实际内容：有解释/理由/图内容；空行、HTML 注释和空代码围栏不算。 */
+/** `## 图示` 里一行正文是否承载实际内容；纯 Markdown 标题、分隔线、加粗标签不算。 */
+function isDiagramProseLine(line) {
+  const raw = line.trim();
+  if (!raw) return false;
+  if (/^#{1,6}(?:\s|$)/.test(raw)) return false;
+  if (/^([-*_])(?:\s*\1){2,}$/.test(raw)) return false;
+  if (/^=+\s*$/.test(raw)) return false;
+  if (raw.includes('|') && raw.includes('-') && /^\|?[\s:|-]+\|?$/.test(raw)) return false;
+  const cleaned = raw
+    .replace(/^(?:>\s*)+/, '')
+    .replace(/^(?:[-*+]|\d+[.)])\s+/, '')
+    .replace(/^\[[ xX]\]\s+/, '')
+    .replace(/[*_~`]+/g, '')
+    .trim()
+    .replace(/[：:]\s*$/, '')
+    .trim();
+  if (!cleaned) return false;
+  if ((raw.match(/\|/g) ?? []).length >= 2) return true; // 表格数据行
+  if (/[:：]\s*\S/.test(cleaned)) return true; // 标签：有正文（含「不画：理由」）
+  if (/[。；;，,！？!?]/.test(cleaned)) return true; // 完整陈述或理由
+  return [...cleaned].length >= 24; // 只有较长散文才不依赖标点，短标签/小标题不算
+}
+
+/** 需求单 `## 图示` 是否有实际内容：有解释/理由/图内容；空行、HTML 注释、空代码围栏与纯标题/标签不算。 */
 export function hasDiagramDecision(text) {
   if (!text) return false;
   const lines = text.split(/\r?\n/);
@@ -120,10 +143,27 @@ export function hasDiagramDecision(text) {
     body.push(lines[i]);
   }
   const visible = body.join('\n').replace(/<!--[\s\S]*?-->/g, '');
-  return visible.split(/\r?\n/).some((line) => {
-    const trimmed = line.trim();
-    return trimmed !== '' && !/^(`{3,}|~{3,})/.test(trimmed);
-  });
+  let fence = null;
+  for (const raw of visible.split(/\r?\n/)) {
+    const trimmed = raw.trim();
+    const marker = /^(`{3,}|~{3,})/.exec(trimmed);
+    if (marker) {
+      if (!fence) {
+        fence = marker[1][0];
+        continue;
+      }
+      if (fence === marker[1][0]) {
+        fence = null;
+        continue;
+      }
+    }
+    if (fence) {
+      if (trimmed !== '') return true; // 围栏内有真实图/代码内容
+      continue;
+    }
+    if (isDiagramProseLine(trimmed)) return true;
+  }
+  return false;
 }
 
 /** 已交付 = 该需求的提交被某个版本 tag 覆盖，且 tag 树 CHANGELOG 有本节（复用 trace 的 version 派生）。 */
@@ -149,7 +189,7 @@ function releaseOf(root, card) {
 
 /**
  * 派生一个需求的状态。
- * 返回 { ok:true, card, stage, have, missing, next, cards } 或 { ok:false, code:CARD_NOT_FOUND, message }。
+ * 返回 { ok:true, card, stage, have, missing, next, cards, diagrams } 或 { ok:false, code:CARD_NOT_FOUND, message }。
  */
 export function buildFlow(root, card) {
   if (!CARD_RE.test(card)) {

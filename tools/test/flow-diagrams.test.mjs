@@ -50,6 +50,9 @@ function diagramBlock(mode) {
   if (mode === 'none') return [];
   if (mode === 'comment') return ['', '## 图示', '', '<!-- 以后补 -->'];
   if (mode === 'emptyFence') return ['', '## 图示', '', '```mermaid', '```'];
+  if (mode === 'headingOnly') return ['', '## 图示', '', '### 用例图'];
+  if (mode === 'boldLabel') return ['', '## 图示', '', '**用例图**'];
+  if (mode === 'bulletLabel') return ['', '## 图示', '', '- **用例图**：'];
   if (mode === 'reason') {
     return ['', '## 图示', '', '- 用例图：不画。理由：纯静态目录，没有角色与用例边界需要建模。'];
   }
@@ -165,8 +168,8 @@ test('阶段提示：flow 文本与 JSON 都带正确图类，并与 diagram --s
   }
 });
 
-test('图示取舍：缺失、仅注释、空代码围栏都记缺口，draft 仍停在需求', () => {
-  for (const mode of ['none', 'comment', 'emptyFence']) {
+test('图示取舍：缺失、仅注释、空围栏、空壳标题/标签都记缺口，draft 仍停在需求', () => {
+  for (const mode of ['none', 'comment', 'emptyFence', 'headingOnly', 'boldLabel', 'bulletLabel']) {
     const repo = flowRepo('draft', 'none');
     writeFile(repo, 'docs/specs/R-007.md', specText({ status: 'draft', diagram: mode }));
     const { status, data } = flowJson(repo);
