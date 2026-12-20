@@ -4,6 +4,7 @@
 import path from 'node:path';
 import { assertGit, repoRoot, resolveCommit } from './lib/git.mjs';
 import { buildFlow, CARD_RE } from './lib/flow.mjs';
+import { STAGE_HINTS } from './lib/diagrams.mjs';
 
 const USAGE = `用法：
   node tools/flow.mjs --card R-xxx [--json] [--cwd <dir>]
@@ -12,7 +13,7 @@ const USAGE = `用法：
   --json   机器输出一行 JSON
   --cwd    仓库内任意目录（默认当前目录）
 
-只读：不写盘、不改索引、不碰 STATE。
+只读：不写盘、不改索引、不碰 STATE；按阶段给出图类提示（建议，不是门禁）。
 退出码：0 成功；1 需求号不存在；2 环境或用法。`;
 
 class UsageError extends Error {}
@@ -43,6 +44,11 @@ function flowLines(payload) {
   lines.push(`已有：${payload.have.length ? payload.have.join('；') : '无'}`);
   lines.push(`缺失：${payload.missing.length ? payload.missing.join('；') : '无'}`);
   lines.push(`下一步：${payload.next}`);
+  const phaseNames = payload.diagrams.map((entry) => entry.name).join('、');
+  const hint = STAGE_HINTS[payload.stage].replace(/。$/, '');
+  lines.push(
+    `图：${phaseNames}（${hint}）；先选图，不画写理由 → node tools/diagram.mjs --stage ${payload.stage}`,
+  );
   if (payload.cards.length === 0) {
     lines.push('卡：无');
   } else {

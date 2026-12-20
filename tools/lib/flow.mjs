@@ -1,9 +1,10 @@
-// tools/lib/flow.mjs · G2 竖切：按需求号只读派生交付阶段、缺口、下一步与适用卡
+// tools/lib/flow.mjs · G2 竖切 + 图导：按需求号只读派生交付阶段、缺口、下一步、适用卡与图类
 // 数据来自工作树里的过程文档、git 历史与 tag。不写盘、不改索引、不碰 STATE。
 import fs from 'node:fs';
 import path from 'node:path';
 import { git } from './git.mjs';
 import { findVersion, readRepo } from './trace.mjs';
+import { phasesForStage } from './diagrams.mjs';
 
 export const CARD_RE = /^R-\d+$/;
 
@@ -107,6 +108,24 @@ export function hasTakeCards(text) {
   return body.join('\n').replace(/<!--[\s\S]*?-->/g, '').trim().length > 0;
 }
 
+/** 需求单 `## 图示` 是否有实际内容：有解释/理由/图内容；空行、HTML 注释和空代码围栏不算。 */
+export function hasDiagramDecision(text) {
+  if (!text) return false;
+  const lines = text.split(/\r?\n/);
+  const start = lines.findIndex((line) => /^##\s*图示\s*$/.test(line.trim()));
+  if (start < 0) return false;
+  const body = [];
+  for (let i = start + 1; i < lines.length; i += 1) {
+    if (/^##\s+/.test(lines[i])) break;
+    body.push(lines[i]);
+  }
+  const visible = body.join('\n').replace(/<!--[\s\S]*?-->/g, '');
+  return visible.split(/\r?\n/).some((line) => {
+    const trimmed = line.trim();
+    return trimmed !== '' && !/^(`{3,}|~{3,})/.test(trimmed);
+  });
+}
+
 /** 已交付 = 该需求的提交被某个版本 tag 覆盖，且 tag 树 CHANGELOG 有本节（复用 trace 的 version 派生）。 */
 function releaseOf(root, card) {
   try {
@@ -157,6 +176,7 @@ export function buildFlow(root, card) {
   const status = spec ? specStatus(spec.text) : null;
   const approved = status === 'approved';
   const took = spec ? hasTakeCards(spec.text) : false;
+  const diagramDecided = spec ? hasDiagramDecision(spec.text) : false;
   const reviewed = Boolean(review);
 
   let stage;
@@ -186,6 +206,9 @@ export function buildFlow(root, card) {
   else if (spec) missing.push(`需求单获批（当前状态：${status ?? '未识别'}）`);
   else missing.push(`需求单 docs/specs/${card}.md，获人批准`);
 
+  if (diagramDecided) have.push('图示取舍（需求单 ## 图示）');
+  else missing.push('图示取舍（需求单 ## 图示：画什么 / 为何不画）');
+
   if (took) have.push('取卡记录（需求单 ## 取卡）');
   else missing.push('取卡记录（需求单 ## 取卡：卡号与理由）');
 
@@ -203,6 +226,7 @@ export function buildFlow(root, card) {
   const applicable = loadCards(root)
     .filter((entry) => entry.stage && (allowed === null || allowed.includes(entry.stage)))
     .map((entry) => ({ id: entry.id, title: entry.title, path: entry.path, stage: entry.stage }));
+  const diagrams = phasesForStage(stage) ?? [];
 
-  return { ok: true, card, stage, have, missing, next, cards: applicable };
+  return { ok: true, card, stage, have, missing, next, cards: applicable, diagrams };
 }
