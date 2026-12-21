@@ -225,7 +225,7 @@ export function createInjectionMessage(skill) {
   return {
     id: randomUUID(),
     role: 'user',
-    source: { kind: 'skill-invocation', name: skill.name },
+    source: { kind: 'skill-invocation', name: skill.name, form: 'instructions' },
     content: [{ type: 'text', text: renderSkillContent(skill) }],
   };
 }

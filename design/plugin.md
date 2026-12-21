@@ -59,7 +59,7 @@ flowchart LR
 7. 可见面状态：`present` → 不重复；`unavailable` 且历史日志已有同名注入 → 保守不重复；`absent`（日志里可能还在、但可见面已被压缩 shadow 掉）→ 允许重注。
 8. `matchIntent`：`keyword` 先看抑制词再看关键词（取最早命中，同位置取更长），`always` 直接返回 `'always'`（仍受第 3–7 步约束）。
 9. `ctx.skills.get('roadbook', {cwd, signal, scope:agent})` 取正文；必须含固定标记 `<!-- roadbook-2g:core -->` 才注入，避免同名项目 skill 覆盖时误注入别的内容。`get` 失败/内容无效 → 不注入，不抛错。
-10. 追加新消息 `{id:UUID, role:'user', source:{kind:'skill-invocation', name:'roadbook'}, content:[{type:'text', text:<skill_content …>}]}`；保留原用户消息与 `decision` 其余字段；正文按宿主同形对 `<`/`>`/`&` 转义（原始 skill 文件保留字面标记）。无任何写盘、工具或日志写入。
+10. 追加新消息 `{id:UUID, role:'user', source:{kind:'skill-invocation', name:'roadbook', form:'instructions'}, content:[{type:'text', text:<skill_content …>}]}`（与 DSH/v1 实查的显式 skill 正文注入形状对齐）；保留原用户消息与 `decision` 其余字段；正文按宿主同形对 `<`/`>`/`&` 转义（原始 skill 文件保留字面标记）。无任何写盘、工具或日志写入。
 
 **常驻提示**：`[roadbook-2g]` 文本固定 ≤300 字符，只给坐标与硬约束，不含整卡/skill 正文；非 git、`off`、`banner:false`、子代理默认、cwd 读不到均返回空串。不依赖正文注入是否命中。
 

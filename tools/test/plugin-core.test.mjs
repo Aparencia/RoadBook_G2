@@ -139,7 +139,7 @@ test('R-009 core 注入矩阵：开发请求注入完整核心 skill，保留原
     const injected = result.messages[1];
     assert.notEqual(injected, originals[0]);
     assert.equal(injected.role, 'user');
-    assert.deepEqual(injected.source, { kind: 'skill-invocation', name: 'roadbook' });
+    assert.deepEqual(injected.source, { kind: 'skill-invocation', name: 'roadbook', form: 'instructions' });
     const textOut = injected.content.filter((part) => part.type === 'text').map((part) => part.text).join('\n');
     assert.ok(textOut.startsWith('<skill_content name="roadbook">'));
     assert.ok(textOut.includes('&lt;!-- roadbook-2g:core --&gt;'), '正文按宿主同形转义，原始标记仍可溯源');
