@@ -1,5 +1,44 @@
 # CHANGELOG
 
+## [0.9.0] - 2026-12-21
+
+第九圈：插件化——RoadBook 2G 首次成为可真实装入本机 desktop profile 的 DSH Host bundle `roadbook-2g`：核心行持久加载工作法，两个可选 skill 扩展（需求澄清、图导）各自独立开关。核心在所有 git 项目的开发意图回合自动注入；目录取宿主当前 `workingDirectory` 投影（Host move / worktree 生效），抗上下文压缩，只注入指导、不拦截工具、不写目标项目、不建遥测或常驻服务。`AGENTS.md §6` 仅按用户批准改一条边界（R-009.4 单独一笔）；`PROCESS.md`、`tools/gate.mjs`、回执 schema 与发布检查零改动；原有 111 条测试零改动，新增插件契约 21 条。
+
+### 新增
+
+- `plugin/roadbook-2g/`：私有、纯 Node ESM、零第三方运行时依赖的 DSH bundle（`engines.dsh: ^0.3.0-rc.4`）；含 `package.json`、`cordis.patch.yml` 三行、核心 `index.js`、可选 `clarify.js`/`diagram.js`、`lib/autoload.mjs`/`lib/skills.mjs`、三份自包含 `SKILL.md`、根与子路径中英 locale、三枚原创 36×36 SVG、README/DETAIL（R-009）
+- 核心行 `roadbook-2g`：注册运行时 `roadbook` skill；`agent/pre-step` 在有效 cwd 为 git 项目、开发意图命中时追加完整核心指导（原用户消息保留），每轮贡献 ≤300 字符 `[roadbook-2g]` 常驻提醒；ASCII 关键词按完整 token 边界并展开常见屈折形、中文按包含匹配、中英文抑制词；优先读 `ctx.workingDirectory.get(session)`，服务缺失/抛错按已提交 `workspace-root/change` 折叠（原始 `header.cwd` 仅初始值）；按可见面来源或字面固定标记去重（含原生 `skill` 工具的 `tool/result`），压缩 shadow 后重注；用户按宿主边界手打 `/roadbook` 让路；子代理只认 `origin`/`kind === "subagent"` 或 `delegationDepth > 0`，不以 `parentSession` 推断；正文按安装版 `renderSkillContent` 原样嵌入；`systemPrompt` 可选服务缺失/抛错只丢微提示（R-009）
+- 可选行 `roadbook-2g-clarify`、`roadbook-2g-diagram`：默认启用、可各自独立关闭；只注册各自运行时 skill，不挂监听/提示/工具，不改核心正文或注入；关闭后对应 skill 从宿主目录消失，核心与微提示保留，重开恢复。澄清 skill 自包含 R-008 三档、每轮默认 ≤3 个决策问题、四包候选、按需四种探索手段、`## 澄清` 与四条硬条件；图导 skill 自包含 R-007 先选图、六类阶段、`## 图示` 或「不画：理由」（R-009）
+- `tools/test/plugin-package.test.mjs`、`plugin-core.test.mjs`、`plugin-optional.test.mjs` 与 `plugin-helpers.mjs`：21 条插件契约（包/清单/元数据/三份正文 5 条、核心 13 条、可选独立 3 条），覆盖真实形态当前目录双向/worktree、token 边界与英文屈折、原生 tool/result 去重、shadow 重注、宿主同形渲染、子代理标记、严格配置回退、手势边界、只读、可选清理；原有 111 条不改，总数 132（R-009）
+- `design/plugin.md`：留存宿主契约（DSH `0.3.0-rc.4`）、三行生命周期图、加载判定顺序、后续扩展接入方式、真机证据与边界（R-009）
+
+### 变更
+
+- `AGENTS.md §6` 第一条：从「本仓库现在只服务自己：不接其他项目、不打包分发、不写常驻服务。」改为「自用优先：可作为本机 DSH 插件安装并用于本机其他项目；不对外发布或分发插件，不写独立常驻服务。」由 R-009.4（`fda0c4c`）单独一笔完成，提交正文记用户批准依据；其余两条与骨架判据不动（R-009）
+- `README.md`：状态升到 v0.9.0、自检 132 条；新增「本机 DSH 插件（R-009）」用法/边界、目录条目；删去「没有 DSH 插件」旧表述，明确无对外发布/无图侧栏/无自动审查闭环（R-009）
+- `IDEAS.md`：插件化 active → done（v0.9.0 / R-009）；图侧栏、审查自动闭环改为 R-009 已发布后可继续细化（建议先用插件做真实竖切）；R-009 两项非阻断审查 residual 入池。`STATE.md` 按发布收尾（R-009）
+- **真机安装与独立开关**（desktop profile，DSH `0.3.0-rc.4`）：`plugin_manager install_bundle` 指向 `plugin/roadbook-2g` 返回 `application:"applied"`、`bundle:"roadbook-2g"`、`version:"0.1.0"`、`warnings:[]`；宿主技能目录实际出现 `roadbook`/`roadbook-clarify`/`roadbook-diagram`，系统上下文实际出现 `[roadbook-2g]` 微提示；三行 `enabled:true, fiberPhase:"active"`。先关 clarify 再关 diagram：对应 skill 从宿主目录消失，核心 `roadbook` 与微提示仍在；逐个重开恢复三行 active；修后对核心重新 `set_plugin enabled:true` 重组合返回 applied/warnings:[]；profile 为指向仓库的本地链接，清单 SHA-256 与仓库一致（R-009）
+- **真机证据边界**：真实新开发用户消息的 `agent/pre-step` 注入未单独机验（现有会话未发新开发消息读取模型上下文），由离线契约覆盖；Plugin Manager 图标/本地化标题视觉未截图；已在 README/design/STATE/审查单如实标明，不以离线或只读状态冒充（R-009）
+- **用卡记录与卡改变了什么决定**（R-009）：
+  - `2-1 需求澄清` + `design/requirements/plugin-integration.md`：把「插件化」宽泛意图问成 DSH 自用核心 + 两个独立可选 skill、所有 git 项目开发意图自动加载并抗压缩、只注入不拦截；写进 `## 澄清` 与 7 条采用假设，经用户明确批准后才取卡。
+  - `2-2 需求范围`：将范围收成 5 条可判验收与明确非目标；真机 pre-step 无法自动读取时如实标边界、不把离线单测当真实会话实测；§6 入宪单独一笔。
+  - `4-1 分批编码`：「先让判据能红」——测试先因缺模块 3/3 文件失败，首轮实现后绿 14/18，修后 18/18；独立审查后又增 3 条契约到 21 条（每轮先重放反例真红再修）；三笔修复 R-009.8/.9 共修 5→1→0 must-fix。
+  - `4-2 代码审查`：独立子代理三轮只读；首轮抓出 5 条真实宿主契约偏差（当前目录投影、parentSession、正文转义、原生 tool/result 去重、英文词边界）而不是只看测试全绿；二轮确认旧项全关又抓出屈折形回归与文档矛盾；三轮通过并留 2 条非阻断 should。
+  - `5-1 归档`：宿主契约、三行图、真机证据上移到 `design/plugin.md`/CHANGELOG；需求单/审查单按发布清点删除；插件作为可回溯代码保留并真实安装于 profile，下一步指向真实跨项目竖切。
+
+### 审查
+
+- 独立子代理 `reviewer-r009` 三轮只读复检。首轮审查头 `9c55586`：**退回，must-fix 5 / should 2 / nit 0**（M1 原 header.cwd 非当前目录；M2 parentSession 误判子代理；M3 正文被 HTML 转义不符宿主；M4 原生 skill 的 tool/result 不参与可见去重；M5 ASCII 无边界子串与缺英文抑制；S1 混合非法数组未整字段回退；S2 手势标点让路与宿主不一致）。二轮审查头 `db64fed`：首轮 5M+2S 全部销项，但新 **must-fix 1 / should 1 / nit 0**（英文屈折形未覆盖 tests/refactoring/plugins/translating/explaining 等；design 手势措辞残留）。三轮最终审查头 `c61a703`：**通过，must-fix 0 / should 2 / nit 0**，二轮项全部销项。
+- 三轮实测：`node --test tools/test/plugin-*.test.mjs` 21/21 pass；全量 `node tools/gate.mjs` @`c61a703` tests 132/132、receipts 94/94、exit 0；审查者 Electron 实调安装版 `renderSkillContent` 与包函数对 core/特殊字符/directory/url/opaque 全部等值；M1–M5 所有原始反例独立复跑关闭；新逻辑变异（绕回 header.cwd、删 tool/result 标记扫描、关屈折规则）均真红。
+- 非阻断残余（用户放行发布时接受，已入 IDEAS/STATE）：R3-S1 ASCII 边界负控被句内抑制词掩盖，建议后续补隔离测试（当前生产代码边界正确）；R3-S2 裸词 `feature` 与屈折启发式会把 `featured film`、`tested recipe` 等多义普通英语句当开发意图，属关键词启发式的非阻断误报边界，后续收窄或记录限制。无未关闭 must-fix；旧 R-006/R-007 残余未触碰。
+- 审查单定稿 `cbd92be`（R-009.10 `docs/reviews/R-009.md`）；需求单最终版可回看 `git show cbd92be:docs/specs/R-009.md`；审查单可回看 `git show cbd92be:docs/reviews/R-009.md`。过程文档随发布整合删除。
+
+### 回滚
+
+- 从 v0.9.0 回到 v0.8.0：`git revert --no-commit v0.8.0..v0.9.0`，检查后提交。
+- 只读回看：`git checkout v0.8.0`。
+- 发布提交见 tag `v0.9.0` 的注解（含提交哈希）。`AGENTS.md` 边界可单独回退 R-009.4 `fda0c4c`；本机 profile 中的插件需在 Plugins 界面或 `plugin_manager remove_bundle` 单独移除，git 回退不会自动卸载它。
+
 ## [0.8.0] - 2026-12-21
 
 第八圈：需求澄清与定型——在开工前把宽泛的自然语言意图问成可判需求。新增 `2-1 需求澄清` 卡、四份初始问卷包与 `## 澄清` 证据接入 `flow`/`2-2`/README；标准需求工程手段作为常备可选工具箱，直通/标准/探索三档按需启用，不强制每次全跑。骨架文件 `AGENTS.md`、`PROCESS.md`、`tools/gate.mjs`、回执 schema 与发布检查在 `v0.7.0..v0.8.0` 零改动；原 99 条测试零改动。
