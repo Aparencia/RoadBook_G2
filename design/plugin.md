@@ -56,9 +56,9 @@ flowchart LR
 3. `resolveSessionCwd(session, ctx)` 取当前有效目录：优先 `ctx.workingDirectory.get(session)`；服务缺失/抛错时按已提交事件折叠最后一个 `workspace-root/change`，初始值才用 `header.cwd`（原始项目不是当前目录）。该目录必须是存在目录且 `findGitRoot(cwd)` 找到最近 `.git`（目录或 worktree 文件）；**家目录自身不算项目根**，到 home 即返回 null，不越界向上；不存在/读不到返回 null。`workspace-root/change` 双向（git↔非 git）与 worktree 都有回归用例。
 4. 子代理默认跳过：只认显式 `origin`/`kind === 'subagent'` 或 `delegationDepth > 0`；**不以 `parentSession` 是否存在推断子代理**（历史普通 fork、rewind、side 会话可能带 parentSession 而不是子代理）。`delegationDepth:0` 的 fork/续接用户会话不算子代理。常驻提示同样跳过子代理，除非 `includeSubagents:true`。
 5. 取本轮最后一条 `source.kind === 'user'` 的文本；只有 skill 消息/空文本则跳过（不把注入正文当用户原话）。
-6. 用户手打 `/roadbook`（行首/空白后，后随行尾、空白或标点；`/roadbook-clarify` 与 URL 不算）→ 让路；本轮 `decision.messages` 已含 `source.name==='roadbook'` 的 skill-invocation → 让路。
+6. 用户手打 `/roadbook`（行首/空白后，后随行尾或空白；`/roadbook，…`、`/roadbook-clarify` 与 URL 不算）→ 让路；本轮 `decision.messages` 已含 `source.name==='roadbook'` 的 skill-invocation 或正文固定标记 → 让路。
 7. 可见面状态：`present`（来源元数据命中，或可见事件正文含固定标记，包括原生 `skill` 工具的 `tool/result`）→ 不重复；`unavailable` 且历史日志已有来源或正文标记 → 保守不重复；`absent`（日志里可能还在、但可见面已被压缩 shadow 掉）→ 允许重注。本轮 `decision.messages` 同样按来源或正文标记去重。手动 `/roadbook` 只按宿主 `SKILL_GESTURE` 的边界（行首/空白后，后随空白/行尾）让路，中文标点紧邻不算手势。
-8. `matchIntent`：`keyword` 先看抑制词再看关键词（取最早命中，同位置取更长）；**ASCII 词/短语按完整 token 边界匹配**（`api` 不命中 `capital`，`test` 不命中 `latest`），中文短语用包含匹配；默认抑制词含中英文（翻译/天气/闲聊/解释/明确不用流程等）。`always` 直接返回 `'always'`（仍受第 3–7 步约束）。
+8. `matchIntent`：`keyword` 先看抑制词再看关键词（取最早命中，同位置取更长）；**ASCII 词/短语按完整 token 边界匹配**（`api` 不命中 `capital`，`test` 不命中 `latest`），单 token 另展开常见屈折形（tests/testing/tested、refactoring、plugins、translating、explaining 等；短闭音节双写如 debugging），中文短语用包含匹配；默认抑制词含中英文（翻译/天气/闲聊/解释/明确不用流程等）。`always` 直接返回 `'always'`（仍受第 3–7 步约束）。
 9. `ctx.skills.get('roadbook', {cwd, signal, scope:agent})` 取正文；必须含固定标记 `<!-- roadbook-2g:core -->` 才注入，避免同名项目 skill 覆盖时误注入别的内容。`get` 失败/内容无效 → 不注入，不抛错。
 10. 追加新消息 `{id:UUID, role:'user', source:{kind:'skill-invocation', name:'roadbook', form:'instructions'}, content:[{type:'text', text:<skill_content …>}]}`（与 DSH/v1 实查的显式 skill 正文注入形状对齐）；保留原用户消息与 `decision` 其余字段。按安装版 `renderSkillContent` 同形渲染：`name` 属性转义，资源提示/其 provider 文本转义，**受信 skill 正文原样嵌入**（固定标记在模型可见文本中保持字面，完整正文不被 HTML 转义改写）。无任何写盘、工具或日志写入。
 

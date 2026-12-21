@@ -15,7 +15,7 @@ export const DEFAULT_KEYWORDS = Object.freeze([
   '修复', '实现', '审查', '代码审查', '插件', '接口', '测试', '需求', '重构', '开发', '新增', '新增功能',
   '加功能', '排查', '报错', '优化', '迁移', '发布', '归档', '验收', '文档', '设计', '补丁', '改代码',
   '写测试', '补测试', '按流程', '走流程', '流程卡',
-  'fix', 'bug', 'fix bug', 'bug fix', 'implement', 'refactor', 'review', 'code review', 'plugin', 'api', 'test',
+  'fix', 'bug', 'fix bug', 'bug fix', 'implement', 'refactor', 'review', 'code review', 'plugin', 'api', 'test', 'feature',
   'add feature', 'write tests', 'migrate', 'debug', 'release', 'build feature',
 ]);
 
@@ -25,7 +25,7 @@ export const DEFAULT_SUPPRESS = Object.freeze([
   '跳过流程', '关闭流程', '不用管流程', '不改代码', '不要改代码', '不要动代码', '别动代码', '先别写代码',
   '别动手', '不要动手', '翻译', '天气', '讲个笑话', '闲聊', '只是聊聊', '是什么意思', '解释一下',
   'translate', 'translation', 'weather', 'forecast', 'joke', 'small talk', 'just chat', 'just chatting',
-  'explain', 'discussion only', 'just discussing', 'do not change', "don't change", 'no workflow',
+  'explain', 'explanation', 'discussion only', 'just discussing', 'do not change', "don't change", 'no workflow',
   'skip workflow', 'without workflow', 'not a coding task', 'what is the capital',
 ]);
 
@@ -96,13 +96,41 @@ function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-/** ASCII 开发词按完整词/token 边界匹配；中文用包含匹配。返回首个命中位置，-1 表示未命中。 */
+function doubledFinal(word) {
+  // 短动词重读闭音节：debug→debugging/debugged；refactor 等多音节词不双写。
+  return word.length >= 3 && word.length <= 5 && /[^aeiou][aeiou][^aeiouwxy]$/.test(word);
+}
+
+/** ASCII 单 token 的常见屈折形（复数/三单、过去式、进行式）；只做保守规则，不退回无边界子串。 */
+function inflectedForms(token) {
+  if (!/^[a-z0-9]+$/.test(token)) return [token];
+  const forms = new Set([token]);
+  if (/(s|x|z|ch|sh)$/.test(token)) forms.add(`${token}es`);
+  else if (/[^aeiou]y$/.test(token)) forms.add(`${token.slice(0, -1)}ies`);
+  else forms.add(`${token}s`);
+  if (token.endsWith('e')) forms.add(`${token}d`);
+  else if (/[^aeiou]y$/.test(token)) forms.add(`${token.slice(0, -1)}ied`);
+  else if (doubledFinal(token)) forms.add(`${token}${token.slice(-1)}ed`);
+  else forms.add(`${token}ed`);
+  if (token.endsWith('ie')) forms.add(`${token.slice(0, -2)}ying`);
+  else if (token.endsWith('e') && !token.endsWith('ee')) forms.add(`${token.slice(0, -1)}ing`);
+  else if (doubledFinal(token)) forms.add(`${token}${token.slice(-1)}ing`);
+  else forms.add(`${token}ing`);
+  return [...forms];
+}
+
+/** ASCII 词/短语按完整 token 边界匹配；单 token 展开常见屈折形，短语只做原形边界匹配。中文仍用包含匹配。 */
 function termIndex(source, word) {
   const lower = word.toLowerCase();
   if (ASCII_TERM.test(lower)) {
-    const pattern = escapeRegExp(lower).replace(/ /g, '\\s+');
-    const match = new RegExp(`(?<![a-z0-9])${pattern}(?![a-z0-9])`).exec(source);
-    return match ? match.index : -1;
+    const variants = /^[a-z0-9]+$/.test(lower) ? inflectedForms(lower) : [lower];
+    let best = -1;
+    for (const variant of variants) {
+      const pattern = escapeRegExp(variant).replace(/ /g, '\\s+');
+      const match = new RegExp(`(?<![a-z0-9])${pattern}(?![a-z0-9])`).exec(source);
+      if (match && (best < 0 || match.index < best)) best = match.index;
+    }
+    return best;
   }
   return source.indexOf(lower);
 }

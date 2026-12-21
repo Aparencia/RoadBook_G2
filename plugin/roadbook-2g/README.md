@@ -37,7 +37,7 @@
 - **哪里生效**：会话**当前有效工作目录**位于 git 项目内（向上找最近含 `.git` 的目录；`.git` 文件也算）。当前目录优先读宿主 `workingDirectory.get(session)`（Host move / `enter_worktree` 后的 `workspace-root/change` 投影），服务缺失/抛错才按已提交事件折叠最后一个 `workspace-root/change`；原始 `header.cwd` 只作无投影时的初始值、不当当前目录。家目录自身 dotfiles 不当项目根；非 git 会话不注入也不显示微提示。
 - **什么时候注入**：默认 `keyword` 下当前用户消息命中开发意图词且未命中抑制词。注入一条额外 `skill-invocation` 消息，内容是 `skills/roadbook/SKILL.md` 全文；用户原消息保留。`always` 在 git 项目内不限关键词（`/roadbook` 仍让路）。
 - **去重与抗压缩**：按模型可见面 `session.surface` 判重，不按“历史上注过没有”。可见面已有 `roadbook` 注入元数据，或任何可见事件正文含固定标记 `<!-- roadbook-2g:core -->`（含原生 `skill` 工具载入在 `tool/result` 里的核心正文）就不重复；压缩把旧注入 shadow 出可见面后，下一个满足条件的 `agent/pre-step` 重新注入。surface 读不到时退回会话日志中是否曾注入（来源或正文标记，保守不重复）。用户按宿主同一边界手打 `/roadbook`（行首/空白后，后随空白或行尾）或本轮已带同名 skill 标记时不自动重复。
-- **注入正文**：与宿主 `renderSkillContent` 同形，受信 skill 正文原样嵌入；固定标记和特殊字符不被 HTML 转义，只有 `name` 属性与资源提示按宿主规则转义。关键字里的 ASCII 开发词按完整 token 边界匹配（`api` 不命中 `capital`，`test` 不命中 `latest`），中文按包含匹配。
+- **注入正文**：与宿主 `renderSkillContent` 同形，受信 skill 正文原样嵌入；固定标记和特殊字符不被 HTML 转义，只有 `name` 属性与资源提示按宿主规则转义。关键字里的 ASCII 开发词按完整 token 边界匹配（`api` 不命中 `capital`，`test` 不命中 `latest`），单 token 另认常见屈折形（`tests`/`testing`/`refactoring`/`plugins`，以及抑制词 `translating`/`explaining` 等），中文按包含匹配。
 - **只读**：不写会话事件、不写目标项目、不建观测 JSONL，不在调用面记录用户正文；只读当前工作目录投影、会话可见面/头、当前用户消息和随包技能正文。
 - **可选服务降级**：`systemPrompt` 服务缺失或 section 抛错时只丢常驻微提示，skill 注册与 pre-step 注入照常。
 

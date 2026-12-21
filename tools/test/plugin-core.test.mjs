@@ -75,11 +75,15 @@ test('R-009 core 意图：keyword 命中代表性的修复/实现/审查/插件/
   for (const text of ['帮我修复登录 bug', '实现一个 CSV 导入命令', '帮我审查这次改动', '给这个项目加个插件', '补一个接口', '补写测试', '处理这个需求', 'Fix the bug in parser', 'Please refactor this module']) {
     assert.ok(matchIntent(text, config), `应命中开发意图：${text}`);
   }
-  for (const text of ['今天天气怎么样', '翻译一下这句话', '讲个笑话', '只讨论一下，不改代码', '不用流程，帮我修复一下', '先别写代码，聊聊重构', 'What is the capital of France?', 'Show me the latest weather forecast', 'Please translate: fix the bug', 'Could you explain this? We are just discussing; no workflow needed']) {
+  for (const text of ['今天天气怎么样', '翻译一下这句话', '讲个笑话', '只讨论一下，不改代码', '不用流程，帮我修复一下', '先别写代码，聊聊重构', 'What is the capital of France?', 'Show me the latest weather forecast', 'Please translate: fix the bug', 'Could you explain this? We are just discussing; no workflow needed', 'Translating this bug report into Chinese', 'I am just explaining this bug']) {
     assert.equal(matchIntent(text, config), undefined, `不应注入：${text}`);
   }
   assert.ok(matchIntent('Please fix the parser bug', config));
   assert.ok(matchIntent('Can you review the API changes and add tests?', config));
+  // 独立屈折形正控：每条只靠一个词族命中，不被 review/API 等其它关键词掩盖。
+  for (const text of ['Add tests for the parser', 'Please add unit tests', 'Run the tests before merging', 'Testing is needed for this parser', 'I am refactoring the parser', 'Plugins are not loading', 'We are debugging a parser issue', 'The feature was migrated yesterday']) {
+    assert.ok(matchIntent(text, config), `英文屈折形应命中：${text}`);
+  }
   assert.equal(matchIntent('按 always 处理天气', normalizeConfig({ mode: 'always' })), 'always');
   assert.equal(matchIntent('帮我修复', normalizeConfig({ mode: 'off' })), undefined);
   assert.equal(matchIntent('请帮我做这个', normalizeConfig({ keywords: ['做这个'], suppressKeywords: ['算了'] })), '做这个');

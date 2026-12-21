@@ -17,7 +17,7 @@
 
 ## 记录区（agent）
 
-- 圈状态：R-009 building（首轮独立审查 @9c55586 退回 must-fix 5 / should 2；R-009.8 已按真实宿主契约修复，待二轮复检；真机三行 active、可选启停/技能目录/常驻微提示已实测）
+- 圈状态：R-009 building（首轮 5M/2S 已由 R-009.8 全部关闭并经二轮复跑确认；二轮新 must-fix 1 英文屈折形 + should 1 文档残留由 R-009.9 修复，待三轮复检；真机三行 active、可选启停/技能目录/常驻微提示已实测）
 - 工作树：干净（本笔提交后）
 - 已发布版本：8（v0.1.0、v0.2.0、v0.3.0、v0.4.0、v0.5.0、v0.6.0、v0.7.0、v0.8.0）
 - 骨架改动（自 v0.1.0 起）：2（R-006 改 PROCESS.md 入口指引一处，未改判据；R-007、R-008 零改动；R-009 改 AGENTS.md §6 边界一条，用户批准、独立一笔 R-009.4，未改 gate/回执 schema 或 PROCESS）
@@ -30,6 +30,7 @@
   5. 人验收：v0.1.0「继续」、R-002「批」、R-003「批」、R-004「是」、R-005「批（按 5 条验收建设）」与「发布 v0.5.0」、R-006「可以」（5 条验收）与「发布」、R-007 批准「批准 R-007，按单建设」与发布放行「接受残余，发布 v0.7.0」、R-008 批准「批准 R-008，按单建设」与发布放行「放行发布 v0.8.0」、R-009 批准「批准 R-009，按单建设」（含本地 bundle 真机安装/启停授权与 §6 单独修改授权），均有记录；R-007 三轮最终 0/0/1（F9 非阻断）、R-008 两轮最终 0/0/0，均有审查记录。
   6. R-009 真机证据边界：desktop profile 0.3.0-rc.4 安装返回 applied（warnings:[]），三行 active；分别关闭 clarify/diagram 后宿主技能目录对应 skill 消失、核心 `roadbook` 与 `[roadbook-2g]` 常驻微提示仍在，逐个重开恢复三行 active。`agent/pre-step` 的模型消息注入仍由离线契约（可见面/shadow 重注/让路/只读）验证，本轮未发真实新开发消息读取模型上下文；Plugin Manager 图标/标题视觉渲染未截图验证。公布与审查时保留此边界，不把离线契约写成真机 pre-step 实测。
 - 最近完成：
+  - 2026-12-21 · R-009.9：二轮复检新 R2-M1/R2-S1 修复——ASCII 单 token 在保留完整 token 边界的前提下展开常见屈折形（tests/testing/tested、refactoring、plugins、translating、explaining 等，debug 等短闭音节双写），关键词增 feature、抑制词增 explanation；测试补 8 条独立英文屈折正控与 Translating/explaining 负控，仍 21 条插件契约；design/plugin 第 6 步清除旧「或标点」残留，与代码/README 一致。预提交 gate 132/132、receipts 93/93；重载核心 applied、warnings:[]。
   - 2026-12-21 · R-009.8：独立审查首轮 5 must-fix / 2 should 全关修复——当前目录改读 workingDirectory 投影（缺失按 workspace-root/change 折叠，原 header 仅初始值，双向/worktree 回归）；子代理只认 origin/kind/delegationDepth、删除 parentSession 推断；renderSkillContent 正文原样仅属性/提示转义；可见面与决策消息按字面固定标记去重（含原生 skill 的 tool/result）；ASCII 词按 token 边界 + 英文抑制；关键词/抑制词混合非法数组整字段回退默认；/roadbook 手势对齐宿主空白/行尾边界。插件契约 18→21，README/design/plugin 同步；预提交 gate 132/132、receipts 92/92。修复后真机 `set_plugin(include:roadbook-2g, enabled:true)` 重新组合返回 applied、warnings:[]。
   - 2026-12-21 · R-009.6：插件宿主设计/用法入库（`design/plugin.md`、README）；预提交 gate 129/129、90/90。真机证据：安装 applied/warnings:[]；三行 active；分别关闭 clarify、diagram 时宿主技能目录对应消失而核心 `roadbook` 与 `[roadbook-2g]` 微提示保留；逐个重开恢复三行 active。未做真实新开发消息 pre-step 注入读取，未截图面板图标，边界已记设计文档与未决 6。
   - 2026-12-21 · R-009.5：本机 DSH bundle 落地（`plugin/roadbook-2g/`：package/patch、核心入口、clarify/diagram 可选入口、纯函数库、三份自包含 skill、中英 locale、三枚原创 SVG、README/DETAIL）与 18 条离线契约测试（先红后绿；实现前 3/3 个测试文件因缺模块失败，首轮实现后绿 14/18，修后 18/18；原 111 条不变）；预提交 gate 129/129、89/89。真机 `plugin_manager install_bundle` 返回 `application:"applied"`、`bundle:"roadbook-2g"`、`version:"0.1.0"`、`warnings:[]`。
