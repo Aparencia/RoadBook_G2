@@ -1,0 +1,11 @@
+- insert:
+    - id: roadbook-2g
+      name: roadbook-2g
+      config:
+        mode: keyword
+        includeSubagents: false
+        banner: true
+    - id: roadbook-2g-clarify
+      name: roadbook-2g/clarify
+    - id: roadbook-2g-diagram
+      name: roadbook-2g/diagram

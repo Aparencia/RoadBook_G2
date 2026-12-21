@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "RoadBook 2G · 图导",
+    "description": "可选 skill 扩展：把 R-007 图导提供为 roadbook-diagram 技能——先问图要回答什么问题、六类开发阶段选图、写 ## 图示 或「不画：理由」、图与实现一起改。关闭本行后该 skill 从目录消失，核心自动加载不受影响。"
+  }
+}

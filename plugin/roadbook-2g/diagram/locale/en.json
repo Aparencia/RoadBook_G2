@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "RoadBook 2G · Diagram guide",
+    "description": "Optional skill extension that exposes the R-007 diagram guide as the roadbook-diagram skill: start from the question the diagram answers, choose among six development stages, record a diagram choice or an explicit no-diagram reason, and keep diagrams in sync with code. Disabling this row removes the skill without affecting core auto-loading."
+  }
+}

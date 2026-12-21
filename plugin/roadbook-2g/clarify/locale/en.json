@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "RoadBook 2G · Requirement clarification",
+    "description": "Optional skill extension that exposes the R-008 clarification protocol as the roadbook-clarify skill: three depth modes, at most three decision questions per round by default, four questionnaire packs, optional research/visualization/brainstorm/prototype, and four hard conditions. Disabling this row removes the skill without affecting core auto-loading."
+  }
+}
