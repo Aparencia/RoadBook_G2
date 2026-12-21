@@ -1,6 +1,6 @@
 # RoadBook 2G
 
-**状态**：**v0.8.0（2026-12-21）已发布**：在 `v0.7.0` 图导之上新增 R-008 需求澄清与定型——`2-1 需求澄清` 卡、通用/界面/插件/CLI 四份初始问卷包、`## 澄清` 接入 `flow` 与 `2-2`；标准需求工程手段作为按需启用的常备工具箱；独立审查两轮通过（must-fix 0），111 条契约测试。`node tools/gate.mjs` 是"完成"的唯一入口。版本与回滚见 [CHANGELOG.md](<CHANGELOG.md>)。
+**状态**：**最近发布 v0.8.0（2026-12-21）**：在 `v0.7.0` 图导之上新增 R-008 需求澄清与定型——`2-1 需求澄清` 卡、通用/界面/插件/CLI 四份初始问卷包、`## 澄清` 接入 `flow` 与 `2-2`；标准需求工程手段作为按需启用的常备工具箱；独立审查两轮通过（must-fix 0）。当前 `main` 已建设 R-009 本机 DSH 插件（核心持久加载 + 需求澄清/图导两个独立可选 skill），实际宿主验证记录见 [design/plugin.md](<design/plugin.md>)，待发布验收。`node tools/gate.mjs` 是"完成"的唯一入口。版本与回滚见 [CHANGELOG.md](<CHANGELOG.md>)。
 
 ## 这是什么
 
@@ -30,7 +30,7 @@ node tools/receipt.mjs commit --expect-tree <stage 输出的树> --card R-001 --
 node tools/receipt.mjs show --rev HEAD
 ```
 
-自检：`node --test tools/test/`（111 条，含负控）。
+自检：`node --test tools/test/`（129 条，含负控）。
 
 ## 文档体检
 
@@ -86,6 +86,16 @@ node tools/diagram.mjs --stage 审查 --json
 - 需求单 `## 澄清` 写类型/模式、已知事实、已问已答、采用假设、待决。`flow --card R-xxx` 把它识别为「需求澄清」证据：空节、纯标题/加粗标签、仅 HTML 注释或空代码围栏不算；缺它只进 `missing` 并在 draft 时提示先澄清，不改变阶段、不阻断 `gate`。问题是否通俗、假设是否成立、验收是否充分由人审与独立审查判，机器不评分。
 - 不新增独立 LLM 服务、爬虫、问卷引擎或原型平台；本能力由卡片、Markdown 问卷包与现有 `flow` 承载。后续插件化/图侧栏/审查自动闭环另立需求。
 
+## 本机 DSH 插件（R-009）
+
+`plugin/roadbook-2g/` 是 RoadBook 2G 的自用、私有、零第三方运行时依赖 DSH bundle（运行 DSH `0.3.0-rc.4`，desktop profile 真实安装）。三行独立启用/停用：
+
+- `roadbook-2g`（核心）：注册运行时 skill `roadbook`；在所有 git 项目的开发意图会话中自动加载核心工作法、保留用户原话；每轮贡献 ≤300 字符 `[roadbook-2g]` 常驻微提示；按模型可见面去重、压缩 shadow 后重注；子代理默认不注入。
+- `roadbook-2g-clarify`（可选）：仅注册 `roadbook-clarify` skill，把 R-008 的三档、提问预算、四包按需选用、`## 澄清` 与硬条件带入技能目录。
+- `roadbook-2g-diagram`（可选）：仅注册 `roadbook-diagram` skill，把 R-007 的先选图、六类阶段、`## 图示`/不画理由带入技能目录。
+
+它只读并只注入指导：不拦截/改写工具、不新增工具、不写目标项目、不建遥测或独立常驻服务；不把仓库的 gate/回执工具复制到其他项目。安装/停止/卸载、配置与详细口径见 [插件 README](<plugin/roadbook-2g/README.md>) 与 [本机 DSH 插件设计](<design/plugin.md>)。真机已验证三行 active、关闭可选行后对应 skill 从宿主目录消失而核心与微提示保留、重新启用恢复；`agent/pre-step` 的模型注入由离线契约验证，真机新会话效果尚待人确认，不冒称已实测。
+
 ## 发布检查
 
 `node tools/release.mjs check --tag <版本> --reviewed-head <sha>`：只读核对发布证据——注解 tag 与 R 号、tag 树 `docs/specs` / `docs/reviews` 为空、CHANGELOG 有本节与回滚、审查头到 tag 之间除整合文档外零改动、STATE 下一步；可选 `--bundle` 校验备份。`--cwd <dir>` 同其他工具，`--help` 打用法；`--json` 给同一份数据；未给 `--bundle` 时该行 `[跳过]`。
@@ -109,6 +119,8 @@ node tools/release.mjs check --tag v0.3.0 --reviewed-head bb2c6c0 --bundle .git/
 - [`design/docs.md`](<design/docs.md>) —— 项目文档管理：七槽位、认领制、tag 即整合证明
 - [`design/diagrams.md`](<design/diagrams.md>) —— 图导：按阶段选图、`## 图示` 写法、留存与机器判不了什么
 - [`design/requirements/`](<design/requirements/>) —— 需求澄清：三档启用、四份初始问卷包、可选标准工程手段与记录约定
+- [`design/plugin.md`](<design/plugin.md>) —— 本机 DSH 插件：宿主契约、三行生命周期、自动加载判定、扩展接入与真机验证记录
+- [`plugin/roadbook-2g/`](<plugin/roadbook-2g/README.md>) —— R-009 自用 DSH bundle：核心行 + 需求澄清/图导两个可选 skill；纯 Node ESM，无第三方运行时依赖
 - [`tools/`](<tools/>) —— 回执工具、gate、流程入口与契约测试
 - [`cards/`](<cards/>) —— 五张流程卡：需求澄清 / 需求范围 / 分批编码 / 代码审查 / 归档交付（2-1 / 2-2 / 4-1 / 4-2 / 5-1）
 - `docs/specs/`、`docs/reviews/` —— 当前圈的过程文档，发布前整合删除
@@ -118,4 +130,4 @@ node tools/release.mjs check --tag v0.3.0 --reviewed-head bb2c6c0 --bundle .git/
 
 ## 当前没有的东西
 
-没有知识卡库（只有 `cards/` 五张流程卡）、没有 DSH 插件、没有其他项目接入、没有自动裁决、没有图渲染器或自动画图、没有独立 LLM 问答服务或原型平台。连续四圈不改骨架已达成（v0.2.0–v0.5.0），R-007、R-008 再次零改骨架并已交付（见 CHANGELOG v0.7.0、v0.8.0）。插件化、图侧栏可视化、审查自动闭环仍是 IDEAS 中待 R-008 澄清卡继续细化的方向。
+已有本机自用的 `roadbook-2g` DSH 插件（核心 + 需求澄清/图导两个可选 skill）；没有对外发布或分发的插件、没有图侧栏/图册渲染器、没有自动审查闭环、没有独立 LLM 问答服务或原型平台。连续多圈保持最小宪法与骨架改动受控；R-009 只按已批准范围改了 `AGENTS.md §6` 一条边界并入档，其余骨架与 gate/回执 schema 零改动。图侧栏可视化、审查自动闭环仍是 IDEAS 中待继续细化的方向。
