@@ -12,8 +12,8 @@
 
 - 当前需求：无（R-009 已发布）
 - 下一步：待意图（先在非 RoadBook 的普通 git 项目用 R-009 插件做真实竖切；之后用 R-008 澄清图侧栏只读预览或审查自动闭环）
-- 版本：v0.9.0（本笔发布，tag 指向本笔）
-- 锚点：v0.9.0（tag 指向本笔）
+- 版本：v0.9.0（2026-12-21 发布，tag 指向 06b41f6）
+- 锚点：v0.9.0（2026-12-21 发布，tag 指向 06b41f6）
 
 ## 记录区（agent）
 
@@ -30,8 +30,10 @@
   5. 人验收：v0.1.0「继续」、R-002「批」、R-003「批」、R-004「是」、R-005「批（按 5 条验收建设）」与「发布 v0.5.0」、R-006「可以」（5 条验收）与「发布」、R-007 批准「批准 R-007，按单建设」与发布放行「接受残余，发布 v0.7.0」、R-008 批准「批准 R-008，按单建设」与发布放行「放行发布 v0.8.0」、R-009 批准「批准 R-009，按单建设」（含本地 bundle 真机安装/启停授权与 §6 单独修改授权）与发布放行「接受两项残余，放行发布 v0.9.0」，均有记录；R-007 三轮最终 0/0/1（F9 非阻断）、R-008 两轮最终 0/0/0、R-009 三轮最终 0/2/0（两项非阻断经用户接受），均有审查记录。
   6. R-009 真机证据边界：desktop profile 0.3.0-rc.4 安装返回 applied（warnings:[]），三行 active；分别关闭 clarify/diagram 后宿主技能目录对应 skill 消失、核心 `roadbook` 与 `[roadbook-2g]` 常驻微提示仍在，逐个重开恢复三行 active。`agent/pre-step` 的模型消息注入仍由离线契约（可见面/shadow 重注/让路/只读）验证，本轮未发真实新开发消息读取模型上下文；Plugin Manager 图标/标题视觉渲染未截图验证。公布与审查时保留此边界，不把离线契约写成真机 pre-step 实测。
   7. R-009 审查残余（非阻断，已入 IDEAS，用户放行发布时接受）：R3-S1 ASCII 边界负控被句内抑制词掩盖，后续补隔离测试（生产代码当前正确）；R3-S2 裸词 `feature`/屈折启发式对多义普通英语句（featured film、tested recipe 等）误报，后续收窄或记录限制。均留池，不阻塞 v0.9.0。
+  8. 发布后证据（R-009.12）：干净 worktree 取自 tag `v0.9.0`（HEAD 06b41f6），gate 退出 0（tests 132/132、receipts 96/96，耗时 363.3s）；发布头 `06b41f6` 在 main 复跑同样 132/132、96/96（耗时 347.7s）；回滚演练 `git revert --no-commit v0.8.0..v0.9.0` exit 0，31 个文件，索引树 `cfd4bd98` 等于 `v0.8.0` 树，重置后干净；bundle `.git/backups/roadbook-2g-v0.9.0.bundle`（verify 通过、完整历史，含 12 refs：2 分支 + 9 个 tag + HEAD，本地非异地）；release check 六项全绿（tag/process/changelog/review-head/state/bundle，审查头守卫基线 c61a703..v0.9.0：0 code paths）；`flow --card R-009` 判「已交付」、missing 为空；真机插件三行最终 enabled:true、fiberPhase:active。
 - 最近完成：
-  - 2026-12-21 · R-009.11：发布整合 v0.9.0——CHANGELOG 第九圈、README 状态/用法、IDEAS 插件化 done + 两项残余入池、STATE 收尾；按清点删除 `docs/specs/R-009.md` 与 `docs/reviews/R-009.md`；注解 tag `v0.9.0` 指向本笔（发布后证据见 R-009.12）。
+  - 2026-12-21 · R-009.12：发布后证据（干净副本 gate 132/132、96/96；发布头复跑 132/132、96/96；回滚演练 31 文件且树等于 v0.8.0；bundle verify 12 refs；release check 六项全绿；flow R-009 已交付）；版本/锚点按用户「接受两项残余，放行发布 v0.9.0」放行落笔。
+  - 2026-12-21 · R-009.11：发布整合 v0.9.0——CHANGELOG 第九圈、README 状态/用法、IDEAS 插件化 done + 两项残余入池、STATE 收尾；按清点删除 `docs/specs/R-009.md` 与 `docs/reviews/R-009.md`；注解 tag `v0.9.0` 指向发布提交 `06b41f6`（发布后证据见 R-009.12）。
   - 2026-12-21 · R-009.10：独立审查定稿入库（`cbd92be`，`reviewer-r009` 三轮最终通过 must-fix 0 / should 2 / nit 0；首轮 5M+2S 与二轮 1M+1S 全销项；用户接受两项非阻断残余）；预提交 gate 132/132、94/94。
   - 2026-12-21 · R-009.9：二轮复检新 R2-M1/R2-S1 修复——ASCII 单 token 在保留完整 token 边界的前提下展开常见屈折形（tests/testing/tested、refactoring、plugins、translating、explaining 等，debug 等短闭音节双写），关键词增 feature、抑制词增 explanation；测试补 8 条独立英文屈折正控与 Translating/explaining 负控，仍 21 条插件契约；design/plugin 第 6 步清除旧「或标点」残留，与代码/README 一致。预提交 gate 132/132、receipts 93/93；重载核心 applied、warnings:[]。
   - 2026-12-21 · R-009.8：独立审查首轮 5 must-fix / 2 should 全关修复——当前目录改读 workingDirectory 投影（缺失按 workspace-root/change 折叠，原 header 仅初始值，双向/worktree 回归）；子代理只认 origin/kind/delegationDepth、删除 parentSession 推断；renderSkillContent 正文原样仅属性/提示转义；可见面与决策消息按字面固定标记去重（含原生 skill 的 tool/result）；ASCII 词按 token 边界 + 英文抑制；关键词/抑制词混合非法数组整字段回退默认；/roadbook 手势对齐宿主空白/行尾边界。插件契约 18→21，README/design/plugin 同步；预提交 gate 132/132、receipts 92/92。修复后真机 `set_plugin(include:roadbook-2g, enabled:true)` 重新组合返回 applied、warnings:[]。
