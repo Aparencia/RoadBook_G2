@@ -22,13 +22,14 @@ export function makeNonGitDir(t) {
 
 /** 只实现本插件会碰到的 Host 面：skills / systemPrompt / effect / inject / get / on。 */
 export class FakeCtx {
-  constructor({ systemPrompt = true, sectionThrows = false, skillRegistry = new Map(), useInject = true } = {}) {
+  constructor({ systemPrompt = true, sectionThrows = false, skillRegistry = new Map(), useInject = true, workingDirectory = undefined } = {}) {
     this.calls = [];
     this.listeners = new Map();
     this.sections = [];
     this.disposers = [];
     this.skillRegistry = skillRegistry;
     this.useInject = useInject;
+    this.workingDirectory = workingDirectory;
     this.systemPrompt = systemPrompt
       ? {
           section: (section) => {
@@ -74,7 +75,9 @@ export class FakeCtx {
   }
 
   get(name) {
-    return name === 'systemPrompt' ? this.systemPrompt : undefined;
+    if (name === 'systemPrompt') return this.systemPrompt;
+    if (name === 'workingDirectory') return this.workingDirectory;
+    return undefined;
   }
 
   on(event, handler) {

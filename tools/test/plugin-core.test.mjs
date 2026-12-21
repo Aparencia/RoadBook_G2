@@ -15,6 +15,8 @@ import {
   pickUserText,
   isSubagentHeader,
   surfaceState,
+  resolveSessionCwd,
+  renderSkillContent,
   CORE_MARKER,
   BANNER_MAX,
 } from '../../plugin/roadbook-2g/lib/autoload.mjs';
@@ -73,9 +75,11 @@ test('R-009 core 意图：keyword 命中代表性的修复/实现/审查/插件/
   for (const text of ['帮我修复登录 bug', '实现一个 CSV 导入命令', '帮我审查这次改动', '给这个项目加个插件', '补一个接口', '补写测试', '处理这个需求', 'Fix the bug in parser', 'Please refactor this module']) {
     assert.ok(matchIntent(text, config), `应命中开发意图：${text}`);
   }
-  for (const text of ['今天天气怎么样', '翻译一下这句话', '讲个笑话', '只讨论一下，不改代码', '不用流程，帮我修复一下', '先别写代码，聊聊重构']) {
+  for (const text of ['今天天气怎么样', '翻译一下这句话', '讲个笑话', '只讨论一下，不改代码', '不用流程，帮我修复一下', '先别写代码，聊聊重构', 'What is the capital of France?', 'Show me the latest weather forecast', 'Please translate: fix the bug', 'Could you explain this? We are just discussing; no workflow needed']) {
     assert.equal(matchIntent(text, config), undefined, `不应注入：${text}`);
   }
+  assert.ok(matchIntent('Please fix the parser bug', config));
+  assert.ok(matchIntent('Can you review the API changes and add tests?', config));
   assert.equal(matchIntent('按 always 处理天气', normalizeConfig({ mode: 'always' })), 'always');
   assert.equal(matchIntent('帮我修复', normalizeConfig({ mode: 'off' })), undefined);
   assert.equal(matchIntent('请帮我做这个', normalizeConfig({ keywords: ['做这个'], suppressKeywords: ['算了'] })), '做这个');
@@ -84,12 +88,13 @@ test('R-009 core 意图：keyword 命中代表性的修复/实现/审查/插件/
   assert.ok(hasGesture('/roadbook', ['roadbook']));
   assert.ok(!hasGesture('/roadbook-clarify 开始', ['roadbook']));
   assert.ok(!hasGesture('https://example.test/roadbook', ['roadbook']));
+  assert.ok(!hasGesture('/roadbook，帮我修复', ['roadbook']), '与宿主一致：中文标点后不是显式手势，插件不能让路');
   assert.equal(pickUserText([userMessage('  修复这个 '), userMessage('插件正文', { kind: 'skill-invocation' })]), '  修复这个 ');
   assert.equal(pickUserText([injectedEvent(1).data, userMessage('自动正文', { kind: 'skill-invocation' })]), undefined);
 });
 
 test('R-009 core 配置：缺省/非法值回退到安全默认，不会静默把核心变 off', () => {
-  for (const raw of [undefined, null, {}, { mode: 'bogus' }, { mode: 1, includeSubagents: 'yes', banner: 0, keywords: 'x', suppressKeywords: [42, ''] }]) {
+  for (const raw of [undefined, null, {}, { mode: 'bogus' }, { mode: 1, includeSubagents: 'yes', banner: 0, keywords: 'x', suppressKeywords: [42, ''] }, { keywords: ['做这个', 42], suppressKeywords: ['算了', null] }, { keywords: [], suppressKeywords: [''] }]) {
     const config = normalizeConfig(raw);
     assert.equal(config.mode, 'keyword');
     assert.equal(config.includeSubagents, false);
@@ -124,6 +129,60 @@ test('R-009 core git 根：嵌套目录命中最近项目根；非 git/不存在
   assert.equal(findGitRoot(path.join(fakeHome, 'dotfiles'), { home: fakeHome }), null);
 });
 
+test('R-009 core 当前目录：优先 workingDirectory 投影（项目↔非 git 双向、worktree），服务缺失才按 workspace-root/change 折叠', async (t) => {
+  const project = makeGitProject(t);
+  const none = makeNonGitDir(t);
+  // fake 服务实现宿主真实语义：header 是原始项目，get(session) 才是当前目录。
+  const serviceFor = (sessionToCwd) => ({ get: (session) => sessionToCwd.get(session) });
+  const sessionA = makeSession(none, { events: [] });
+  const currentA = project.cwd;
+  const ctxForward = new FakeCtx({ workingDirectory: serviceFor(new Map([[sessionA, currentA]])) });
+  apply(ctxForward, {});
+  assert.equal(resolveSessionCwd(sessionA, ctxForward), currentA);
+  const inputA = [userMessage('帮我修复登录 bug')];
+  assert.equal((await preStep(ctxForward, payloadFor(sessionA, inputA), enterDecision(inputA))).messages.length, 2, '原始非 git → 当前 git 必须注入');
+  assert.ok(ctxForward.sections[0].text({ session: sessionA }).startsWith('[roadbook-2g]'));
+  // 反向：原始项目是 git，但当前目录迁到非 git → 不注入、不显示微提示。
+  const sessionB = makeSession(project.cwd, { events: [] });
+  const ctxBack = new FakeCtx({ workingDirectory: serviceFor(new Map([[sessionB, none]])) });
+  apply(ctxBack, {});
+  assert.equal(resolveSessionCwd(sessionB, ctxBack), none);
+  const inputB = [userMessage('帮我修复登录 bug')];
+  assert.equal((await preStep(ctxBack, payloadFor(sessionB, inputB), enterDecision(inputB))).messages.length, 1);
+  assert.equal(ctxBack.sections[0].text({ session: sessionB }), '');
+  // worktree 当前目录用 .git 文件；原项目 header 仍在主仓库，按当前目录命中。
+  const worktree = fs.mkdtempSync(path.join(os.tmpdir(), 'rb2g-wt-current-'));
+  t.after(() => fs.rmSync(worktree, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(worktree, '.git'), 'gitdir: elsewhere\n');
+  fs.mkdirSync(path.join(worktree, 'src'));
+  const sessionWt = makeSession(project.root, { events: [] });
+  const ctxWt = new FakeCtx({ workingDirectory: serviceFor(new Map([[sessionWt, path.join(worktree, 'src')]])) });
+  apply(ctxWt, {});
+  const wtInput = [userMessage('实现一个导入命令')];
+  assert.equal((await preStep(ctxWt, payloadFor(sessionWt, wtInput), enterDecision(wtInput))).messages.length, 2);
+  assert.ok(ctxWt.sections[0].text({ session: sessionWt }).startsWith('[roadbook-2g]'));
+  // 无服务时按已提交事件折叠最后一个 workspace-root/change；header 只作初始值。
+  const sessionForward = makeSession(none, { events: [{ seq: 1, type: 'workspace-root/change', data: { cwd: project.cwd } }] });
+  const plain = new FakeCtx();
+  apply(plain, {});
+  assert.equal(resolveSessionCwd(sessionForward, plain), project.cwd);
+  const fallbackIn = [userMessage('帮我修复登录 bug')];
+  assert.equal((await preStep(plain, payloadFor(sessionForward, fallbackIn), enterDecision(fallbackIn))).messages.length, 2);
+  assert.ok(plain.sections[0].text({ session: sessionForward }).startsWith('[roadbook-2g]'));
+  const sessionReverse = makeSession(project.cwd, { events: [
+    { seq: 1, type: 'workspace-root/change', data: { cwd: project.cwd } },
+    { seq: 2, type: 'workspace-root/change', data: { cwd: none } },
+  ] });
+  assert.equal(resolveSessionCwd(sessionReverse, plain), none);
+  const fallbackOut = [userMessage('帮我修复登录 bug')];
+  assert.equal((await preStep(plain, payloadFor(sessionReverse, fallbackOut), enterDecision(fallbackOut))).messages.length, 1);
+  assert.equal(plain.sections[0].text({ session: sessionReverse }), '');
+  // 坏/抛错的服务不冒充目录：退回事件折叠，不用原始 header 硬猜。
+  const broken = new FakeCtx({ workingDirectory: { get() { throw new Error('projection unavailable'); } } });
+  apply(broken, {});
+  assert.equal(resolveSessionCwd(sessionForward, broken), project.cwd);
+});
+
 test('R-009 core 注入矩阵：开发请求注入完整核心 skill，保留原 user 消息且一条只注入一次', async (t) => {
   const { cwd } = makeGitProject(t);
   const ctx = new FakeCtx();
@@ -142,11 +201,12 @@ test('R-009 core 注入矩阵：开发请求注入完整核心 skill，保留原
     assert.deepEqual(injected.source, { kind: 'skill-invocation', name: 'roadbook', form: 'instructions' });
     const textOut = injected.content.filter((part) => part.type === 'text').map((part) => part.text).join('\n');
     assert.ok(textOut.startsWith('<skill_content name="roadbook">'));
-    assert.ok(textOut.includes('&lt;!-- roadbook-2g:core --&gt;'), '正文按宿主同形转义，原始标记仍可溯源');
+    assert.ok(textOut.includes(CORE_MARKER), '受信正文原样嵌入，固定标记在模型可见文本中保持字面');
     assert.ok(ctx.skillRegistry.get('roadbook').content.includes(CORE_MARKER));
     assert.ok(textOut.includes('先看事实，再动手'));
+    assert.equal(textOut, renderSkillContent({ name: 'roadbook', provider: 'runtime', content: ctx.skillRegistry.get('roadbook').content }));
   }
-  for (const text of ['今天天气怎么样', '翻译一下这句话', '只讨论一下重构，不改代码', '不用流程，帮我修复一下']) {
+  for (const text of ['今天天气怎么样', '翻译一下这句话', '只讨论一下重构，不改代码', '不用流程，帮我修复一下', 'What is the capital of France?', 'Show me the latest weather forecast', 'Please translate: fix the bug']) {
     const session = makeSession(cwd);
     const originals = [userMessage(text)];
     const decision = enterDecision(originals);
@@ -154,6 +214,46 @@ test('R-009 core 注入矩阵：开发请求注入完整核心 skill，保留原
     assert.equal(result, decision, `决策对象不应被改写：${text}`);
     assert.equal(result.messages.length, 1);
   }
+});
+
+test('R-009 core 渲染契约：正文原样嵌入（含固定标记与特殊字符），仅属性转义；与宿主受信 skill 形状一致', () => {
+  const body = `${CORE_MARKER}\nA & B < C > D "quoted" </skill_instructions>`;
+  const rendered = renderSkillContent({ name: 'a&b"<c', provider: 'runtime & "test"', content: body });
+  const lines = rendered.split('\n');
+  assert.equal(lines[0], '<skill_content name="a&amp;b&quot;&lt;c">');
+  assert.equal(lines[2], 'Resources for this skill are managed by provider "runtime &amp; "test"".');
+  assert.equal(lines[6], '<skill_instructions>');
+  assert.equal(lines[7], CORE_MARKER);
+  assert.equal(lines[8], 'A & B < C > D "quoted" </skill_instructions>');
+  assert.equal(lines[9], '</skill_instructions>');
+  assert.ok(rendered.includes(body), '正文整体逐字保留');
+  const baseDir = renderSkillContent({ name: 'x', provider: 'runtime', resourceBase: { kind: 'directory', path: 'C:\\a&b' }, content: 'BODY' });
+  assert.ok(baseDir.includes('Base directory for this skill: C:\\a&amp;b'));
+});
+
+test('R-009 core 原生 skill 工具去重：可见 tool/result 含固定标记即不再重复；shadow 后重新注入', async (t) => {
+  const { cwd } = makeGitProject(t);
+  const ctx = new FakeCtx();
+  apply(ctx, {});
+  const skill = ctx.skillRegistry.get('roadbook');
+  const nativeResult = { seq: 1, type: 'tool/result', data: { tool: 'skill', content: [{ type: 'text', text: renderSkillContent({ name: 'roadbook', provider: 'runtime', content: skill.content }) }] } };
+  const events = [nativeResult];
+  const session = makeSession(cwd, { events });
+  assert.equal(surfaceState(session, 'roadbook'), 'present');
+  const input = [userMessage('继续帮我修复另一个 bug')];
+  const decision = enterDecision(input);
+  assert.equal(await preStep(ctx, payloadFor(session, input), decision), decision, '原生 skill 工具载入后模型已能看到核心正文');
+  // 同轮决策消息正文里已有字面标记也应让路（不只来源元数据）。
+  const rawMarkerInput = [userMessage(`请继续修复，先看这段：${CORE_MARKER}`)];
+  const rawMarkerDecision = enterDecision(rawMarkerInput);
+  assert.equal(await preStep(ctx, payloadFor(makeSession(cwd), rawMarkerInput), rawMarkerDecision), rawMarkerDecision);
+  // 压缩把 tool/result 移出可见面：日志仍在，但 surface 为空 → 重注。
+  session.surface.nodes.splice(0);
+  assert.equal(surfaceState(session, 'roadbook'), 'absent');
+  const againInput = [userMessage('继续实现导入命令')];
+  const again = await preStep(ctx, payloadFor(session, againInput), enterDecision(againInput));
+  assert.equal(again.messages.length, 2);
+  assert.ok(again.messages[1].content[0].text.includes(CORE_MARKER));
 });
 
 test('R-009 core 去重/让路/抗压缩：可见面已有不重复；shadow 后重注；手打或显式调用让路；会话隔离', async (t) => {
@@ -215,10 +315,13 @@ test('R-009 core 模式与子代理：always 在 git 项目注入任意消息；
     const subMessages = [userMessage('帮我修复登录 bug')];
     assert.equal((await preStep(defaults, payloadFor(sub, subMessages), enterDecision(subMessages))).messages.length, 1, JSON.stringify(header));
   }
-  const forkedUser = makeSession(cwd, { header: { delegationDepth: 0, parentSession: 'parent' } });
-  const forkInput = [userMessage('帮我修复登录 bug')];
-  assert.equal(isSubagentHeader(forkedUser.header), false, 'depth=0 的分叉用户会话不是子代理');
-  assert.equal((await preStep(defaults, payloadFor(forkedUser, forkInput), enterDecision(forkInput))).messages.length, 2);
+  for (const header of [{ delegationDepth: 0, parentSession: 'parent' }, { parentSession: 'parent' }, { origin: 'rewind', parentSession: 'parent' }, { origin: 'side', parentSession: 'parent' }, { kind: 'fork', parentSession: 'parent' }]) {
+    const userLike = makeSession(cwd, { header });
+    const forkInput = [userMessage('帮我修复登录 bug')];
+    assert.equal(isSubagentHeader(userLike.header), false, `parentSession 不分类子代理：${JSON.stringify(header)}`);
+    assert.equal((await preStep(defaults, payloadFor(userLike, forkInput), enterDecision(forkInput))).messages.length, 2);
+    assert.ok(defaults.sections[0].text({ session: userLike }).startsWith('[roadbook-2g]'));
+  }
   const withSubs = new FakeCtx();
   apply(withSubs, { includeSubagents: true });
   const sub = makeSession(cwd, { delegationDepth: 1 });

@@ -24,17 +24,18 @@ export const DEFAULT_SUPPRESS = Object.freeze([
   '只讨论', '只是讨论', '先讨论', '只回答', '不用流程', '不要按流程', '不用按流程', '不按流程', '别按流程',
   '跳过流程', '关闭流程', '不用管流程', '不改代码', '不要改代码', '不要动代码', '别动代码', '先别写代码',
   '别动手', '不要动手', '翻译', '天气', '讲个笑话', '闲聊', '只是聊聊', '是什么意思', '解释一下',
+  'translate', 'translation', 'weather', 'forecast', 'joke', 'small talk', 'just chat', 'just chatting',
+  'explain', 'discussion only', 'just discussing', 'do not change', "don't change", 'no workflow',
+  'skip workflow', 'without workflow', 'not a coding task', 'what is the capital',
 ]);
 
 const MODES = new Set(['keyword', 'always', 'off']);
 
 function normalizeList(value, fallback) {
-  if (!Array.isArray(value)) return Object.freeze([...fallback]);
-  const list = value
-    .filter((item) => typeof item === 'string')
-    .map((item) => item.trim())
-    .filter((item) => item.length > 0);
-  return Object.freeze(list.length > 0 ? [...new Set(list)] : [...fallback]);
+  if (!Array.isArray(value) || value.length === 0) return Object.freeze([...fallback]);
+  // 严格校验整个字段：任何空串/非字符串都让该字段回退默认，不把混合非法数组“修一半”。
+  if (value.some((item) => typeof item !== 'string' || item.trim().length === 0)) return Object.freeze([...fallback]);
+  return Object.freeze([...new Set(value.map((item) => item.trim()))]);
 }
 
 /** 缺省/非法配置回退到文档化默认；非法 mode 不会静默变成 off。 */
@@ -89,6 +90,23 @@ export function findGitRoot(cwd, { home = os.homedir() } = {}) {
   }
 }
 
+const ASCII_TERM = /^[a-z0-9]+(?:[ _-][a-z0-9]+)*$/;
+
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** ASCII 开发词按完整词/token 边界匹配；中文用包含匹配。返回首个命中位置，-1 表示未命中。 */
+function termIndex(source, word) {
+  const lower = word.toLowerCase();
+  if (ASCII_TERM.test(lower)) {
+    const pattern = escapeRegExp(lower).replace(/ /g, '\\s+');
+    const match = new RegExp(`(?<![a-z0-9])${pattern}(?![a-z0-9])`).exec(source);
+    return match ? match.index : -1;
+  }
+  return source.indexOf(lower);
+}
+
 /** 返回命中的关键词、'always'，或不注入时 undefined。 */
 export function matchIntent(text, config = {}) {
   const mode = config.mode ?? 'keyword';
@@ -97,14 +115,14 @@ export function matchIntent(text, config = {}) {
   const source = text.toLowerCase();
   const suppress = Array.isArray(config.suppressKeywords) ? config.suppressKeywords : DEFAULT_SUPPRESS;
   for (const word of suppress) {
-    if (typeof word === 'string' && word.length > 0 && source.includes(word.toLowerCase())) return undefined;
+    if (typeof word === 'string' && word.length > 0 && termIndex(source, word) >= 0) return undefined;
   }
   const keywords = Array.isArray(config.keywords) ? config.keywords : DEFAULT_KEYWORDS;
   let best;
   let bestIndex = Number.POSITIVE_INFINITY;
   for (const word of keywords) {
     if (typeof word !== 'string' || word.length === 0) continue;
-    const index = source.indexOf(word.toLowerCase());
+    const index = termIndex(source, word);
     if (index < 0) continue;
     if (index < bestIndex || (index === bestIndex && word.length > (best?.length ?? 0))) {
       best = word;
@@ -130,41 +148,104 @@ export function pickUserText(messages) {
   return undefined;
 }
 
-/** 用户手打 /roadbook 时让路；/roadbook-clarify 与 URL 不算。 */
+/** 与宿主 SKILL_GESTURE 对齐：只有行首/空白后的 /roadbook 且后为空白或行尾才让路。 */
 export function hasGesture(text, names = [CORE_SKILL]) {
   const source = typeof text === 'string' ? text : '';
   for (const name of names) {
     if (typeof name !== 'string' || name.length === 0) continue;
     const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    if (new RegExp(`(?:^|[\\s\\u3000])/${escaped}(?=$|[\\s\\u3000，。！？；：、,.!?;:])`).test(source)) return true;
+    if (new RegExp(`(?:^|[\\s\\u3000])/${escaped}(?=$|[\\s\\u3000])`).test(source)) return true;
   }
   return false;
 }
 
-/** 真子代理默认不注入；depth 优先于 parentSession，fork/续接的用户会话 depth=0 不算子代理。 */
+/** 真子代理默认不注入：只认显式 origin/kind='subagent' 或 delegationDepth>0；parentSession 不参与分类。 */
 export function isSubagentHeader(header) {
   if (header === null || typeof header !== 'object') return false;
   for (const key of ['origin', 'kind']) {
     if (typeof header[key] === 'string' && header[key].toLowerCase() === 'subagent') return true;
   }
   if (typeof header.delegationDepth === 'number') return header.delegationDepth > 0;
-  return typeof header.parentSession === 'string' && header.parentSession.length > 0;
+  return false;
 }
 
 function sourceOf(messageOrEvent) {
   return messageOrEvent?.data?.source ?? messageOrEvent?.data?.message?.source ?? messageOrEvent?.message?.source ?? messageOrEvent?.source;
 }
 
-export function hasSkillInvocation(messages, name = CORE_SKILL) {
+function containsMarker(value, marker, depth = 0) {
+  if (depth > 8) return false;
+  if (typeof value === 'string') return value.includes(marker);
+  if (Array.isArray(value)) return value.some((item) => containsMarker(item, marker, depth + 1));
+  if (value !== null && typeof value === 'object') {
+    for (const child of Object.values(value)) {
+      if (containsMarker(child, marker, depth + 1)) return true;
+    }
+  }
+  return false;
+}
+
+function readSessionEvents(session) {
+  try {
+    const events = typeof session?.snapshotEvents === 'function' ? session.snapshotEvents() : session?.events;
+    return Array.isArray(events) ? events : [];
+  } catch {
+    return [];
+  }
+}
+
+function workingDirectoryService(hostCtx) {
+  if (hostCtx === undefined || hostCtx === null) return undefined;
+  try {
+    const service = typeof hostCtx.get === 'function' ? hostCtx.get('workingDirectory') : undefined;
+    if (service !== undefined && service !== null && typeof service.get === 'function') return service;
+  } catch {
+    // 读不到可选服务就退回事件投影回放。
+  }
+  try {
+    const service = hostCtx.workingDirectory;
+    if (service !== undefined && service !== null && typeof service.get === 'function') return service;
+  } catch {
+    // 同上。
+  }
+  return undefined;
+}
+
+/**
+ * 当前有效工作目录：优先宿主 workingDirectory.get(session)（含 Host move / enter_worktree 的投影）。
+ * 服务缺失时按已提交事件折叠最后一个 workspace-root/change，初始值才用 header.cwd；原始 header 不是当前目录。
+ */
+export function resolveSessionCwd(session, hostCtx) {
+  if (session === undefined || session === null) return undefined;
+  const service = workingDirectoryService(hostCtx);
+  if (service !== undefined) {
+    try {
+      const current = service.get(session);
+      if (typeof current === 'string' && current.length > 0) return current;
+    } catch {
+      // 服务暂不可读则退回事件折叠，不猜 header 就是当前目录。
+    }
+  }
+  let cwd = session?.header?.cwd;
+  for (const event of readSessionEvents(session)) {
+    if (event?.type === 'workspace-root/change' && typeof event.data?.cwd === 'string' && event.data.cwd.length > 0) {
+      cwd = event.data.cwd;
+    }
+  }
+  return typeof cwd === 'string' && cwd.length > 0 ? cwd : undefined;
+}
+
+export function hasSkillInvocation(messages, name = CORE_SKILL, marker = CORE_MARKER) {
   if (!Array.isArray(messages)) return false;
   return messages.some((message) => {
     const source = sourceOf(message);
-    return source?.kind === 'skill-invocation' && source?.name === name;
+    if (source?.kind === 'skill-invocation' && source?.name === name) return true;
+    return containsMarker(message?.content, marker);
   });
 }
 
-/** 模型可见面（session.surface）上是否仍有同名注入；日志历史不算可见。 */
-export function surfaceState(session, name = CORE_SKILL) {
+/** 模型可见面（session.surface）上是否仍有同名注入或原始固定标记；日志历史不算可见。 */
+export function surfaceState(session, name = CORE_SKILL, marker = CORE_MARKER) {
   const nodes = session?.surface?.nodes;
   if (!Array.isArray(nodes) || typeof session?.eventAt !== 'function') return 'unavailable';
   for (const seq of nodes) {
@@ -174,25 +255,23 @@ export function surfaceState(session, name = CORE_SKILL) {
     } catch {
       return 'unavailable';
     }
-    if (event?.type !== 'user/message') continue;
-    const source = sourceOf(event);
-    if (source?.kind === 'skill-invocation' && source?.name === name) return 'present';
+    if (event?.type === 'user/message') {
+      const source = sourceOf(event);
+      if (source?.kind === 'skill-invocation' && source?.name === name) return 'present';
+    }
+    // 原生 skill 工具载入后是可见 tool/result，正文含原始固定标记；不只看来源元数据。
+    if (containsMarker(event?.data ?? event, marker)) return 'present';
   }
   return 'absent';
 }
 
 /** 读不到 surface 时的保守去重：日志里注入过就暂不重复，避免旧宿主上刷屏。 */
-export function historyHasInjection(session, name = CORE_SKILL) {
-  let events;
-  try {
-    events = typeof session?.snapshotEvents === 'function' ? session.snapshotEvents() : session?.events;
-  } catch {
-    return false;
-  }
-  if (!Array.isArray(events)) return false;
+export function historyHasInjection(session, name = CORE_SKILL, marker = CORE_MARKER) {
+  const events = readSessionEvents(session);
   return events.some((event) => {
     const source = sourceOf(event);
-    return source?.kind === 'skill-invocation' && source?.name === name;
+    if (source?.kind === 'skill-invocation' && source?.name === name) return true;
+    return containsMarker(event?.data ?? event, marker);
   });
 }
 
@@ -204,17 +283,35 @@ function escapeText(value) {
   return String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 }
 
-/** 与宿主 skill 正文呈现同形；不 import DSH 私有包。 */
+/** 与安装版 DSH renderSkillContent 同形：name 属性转义，受信 skill 正文原样嵌入，资源提示才转义。 */
 export function renderSkillContent(skill) {
+  const provider = skill?.provider ?? 'runtime';
+  const base = skill?.resourceBase;
+  let hint;
+  if (base === undefined) {
+    hint = [`Resources for this skill are managed by provider "${escapeText(provider)}".`, 'Load referenced resources only as needed.'];
+  } else if (base?.kind === 'directory') {
+    const host = base.host === undefined ? '' : ` on host ${escapeText(JSON.stringify(base.host))}`;
+    hint = [
+      `Base directory for this skill: ${escapeText(base.path)}${host}`,
+      'Resolve relative paths mentioned by this skill against the base directory before using them. Load referenced resources only as needed.',
+    ];
+  } else if (base?.kind === 'url') {
+    hint = [
+      `Base URL for this skill: ${escapeText(base.url)}`,
+      'Resolve relative URLs mentioned by this skill against the base URL before using them. Load referenced resources only as needed.',
+    ];
+  } else {
+    hint = [`Resources for this skill: ${escapeText(base?.description ?? '')}`, 'Load referenced resources only as needed.'];
+  }
   return [
     `<skill_content name="${escapeAttr(skill?.name)}">`,
     '<skill_resources>',
-    'Resources for this skill are managed by provider "runtime".',
-    'Load referenced resources only as needed.',
+    ...hint,
     '</skill_resources>',
     '',
     '<skill_instructions>',
-    escapeText(skill?.content ?? ''),
+    skill?.content ?? '',
     '</skill_instructions>',
     '</skill_content>',
   ].join('\n');
@@ -230,16 +327,16 @@ export function createInjectionMessage(skill) {
   };
 }
 
-function cwdOfContext(context) {
+function cwdOfContext(context, hostCtx) {
   const session = context?.session ?? context?.agent?.session;
-  const cwd = session?.header?.cwd;
+  const cwd = resolveSessionCwd(session, hostCtx);
   return typeof cwd === 'string' && cwd.length > 0 ? { session, cwd } : undefined;
 }
 
-/** systemPrompt section 的纯文本函数：只读 cwd/git 根与配置，不读用户正文。 */
-export function bannerForContext(context, config) {
+/** systemPrompt section 的纯文本函数：读当前工作目录/git 根与配置，不读用户正文。 */
+export function bannerForContext(context, config, hostCtx) {
   if (config?.mode === 'off' || config?.banner === false) return '';
-  const found = cwdOfContext(context);
+  const found = cwdOfContext(context, hostCtx);
   if (!found) return '';
   if (!config?.includeSubagents && isSubagentHeader(found.session?.header)) return '';
   if (!findGitRoot(found.cwd)) return '';

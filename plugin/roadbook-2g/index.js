@@ -13,6 +13,7 @@ import {
   matchIntent,
   normalizeConfig,
   pickUserText,
+  resolveSessionCwd,
   surfaceState,
 } from './lib/autoload.mjs';
 import { registerBundledSkill } from './lib/skills.mjs';
@@ -34,7 +35,8 @@ export function createPreStepHandler(ctx, config) {
       if (config.mode === 'off') return decision;
       const session = payload?.agent?.session;
       const header = session?.header;
-      const cwd = header?.cwd;
+      // 原始 header 标识初始项目；Host move / enter_worktree 之后的当前目录由 workingDirectory 投影决定。
+      const cwd = resolveSessionCwd(session, ctx);
       if (typeof cwd !== 'string' || cwd.length === 0 || findGitRoot(cwd) === null) return decision;
       if (!config.includeSubagents && isSubagentHeader(header)) return decision;
       const messages = decision.messages;
@@ -64,7 +66,7 @@ function registerBanner(ctx, config) {
     name: BANNER_NAME,
     order: 700,
     interpolate: false,
-    text: (context) => bannerForContext(context, config),
+    text: (context) => bannerForContext(context, config, ctx),
   };
   const usable = (service) => service !== undefined && service !== null && typeof service.section === 'function';
   const attach = (scope, service) => {

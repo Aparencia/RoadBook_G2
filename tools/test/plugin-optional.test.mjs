@@ -63,7 +63,7 @@ test('R-009 三行任意组合：核心只多 roadbook + 一个注入器 + 一�
   };
   const allOn = await injectWithAll();
   assert.equal(allOn.messages.length, 2);
-  assert.ok(allOn.messages[1].content[0].text.includes('&lt;!-- roadbook-2g:core --&gt;'));
+  assert.ok(allOn.messages[1].content[0].text.includes('<!-- roadbook-2g:core -->'));
   assert.ok(!allOn.messages[1].content[0].text.includes('roadbook-clarify'));
   assert.ok(!allOn.messages[1].content[0].text.includes('roadbook-diagram'));
   // 关掉两个可选行：只有它们的注册被撤，核心注册/提示/注入完全不变
