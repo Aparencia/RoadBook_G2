@@ -1,0 +1,24 @@
+{
+  "format": 1,
+  "card": "R-005",
+  "version": "v0.5.0",
+  "sourceCommits": [
+    "82a8dbf39c6e0a88dfbdd02382c91e2a51226501"
+  ],
+  "files": [
+    {
+      "path": "review.md",
+      "sourceCommit": "82a8dbf39c6e0a88dfbdd02382c91e2a51226501",
+      "sourcePath": "docs/reviews/R-005.md",
+      "bytes": 14259,
+      "sha256": "66033361a150f1eac70bc7c9376df16ac877b912b9e78802cbf5320f6f8f5da3"
+    },
+    {
+      "path": "spec.md",
+      "sourceCommit": "82a8dbf39c6e0a88dfbdd02382c91e2a51226501",
+      "sourcePath": "docs/specs/R-005.md",
+      "bytes": 2362,
+      "sha256": "8de160beccc4d9385cb15dee4fe56dd72865d21956a07e141977b9a97a4ebbe4"
+    }
+  ]
+}
