@@ -1,6 +1,6 @@
 # RoadBook 2G
 
-**状态**：**v0.9.0（2026-12-21）已发布**：在 `v0.8.0` 需求澄清基础上新增 R-009 插件化——自用本地 DSH bundle `roadbook-2g`：核心工作法持久加载（所有 git 项目、开发意图、当前目录投影、抗压缩、只读不拦截）+ 需求澄清/图导两个独立可选 skill；`AGENTS.md §6` 仅按批准改一条边界。独立审查三轮最终通过（must-fix 0，两项非阻断 should 已接受入池），132 条契约测试（原 111 + 插件 21）。`node tools/gate.mjs` 是"完成"的唯一入口。版本与回滚见 [CHANGELOG.md](<CHANGELOG.md>)。
+**状态**：**v0.9.0（2026-12-21）已发布**；R-010 归档分支与可追溯发布已实现，待审查与发布 v0.10.0。R-009 在 `v0.8.0` 需求澄清基础上新增插件化——自用本地 DSH bundle `roadbook-2g`：核心工作法持久加载 + 需求澄清/图导两个独立可选 skill；`AGENTS.md §6` 仅按批准改一条边界。R-010 只做定稿过程文档归档与发布绑定，不改插件。`node tools/gate.mjs` 是"完成"的唯一入口。版本与回滚见 [CHANGELOG.md](<CHANGELOG.md>)。
 
 ## 这是什么
 
@@ -30,7 +30,20 @@ node tools/receipt.mjs commit --expect-tree <stage 输出的树> --card R-001 --
 node tools/receipt.mjs show --rev HEAD
 ```
 
-自检：`node --test tools/test/`（132 条，含负控）。
+自检：`node --test tools/test/`（150 条，含负控）。
+
+## 归档分支与可追溯发布（R-010）
+
+定稿需求单与审查单在发布前归档到独立的孤儿分支 `docs-archive`；主分支继续只留运行真值、设计/决策与长期知识，发布时仍从主分支删除 `docs/specs`、`docs/reviews`。归档只追加、不改写既有条目；每文件有来源提交、源路径、字节数与 sha256，根索引可重建。
+
+```
+node tools/archive.mjs export --card R-010 --version v0.10.0 --source <定稿提交>
+node tools/archive.mjs list
+node tools/archive.mjs show --card R-009 --file spec.md
+node tools/archive.mjs verify --tag v0.9.0      # 或 --all
+```
+
+`v0.10.0` 起的注解 tag 增加一行 `Docs-Commit: <完整归档提交>`；仓库含 `tools/archive.mjs` 时 `release check` 自动多核对 `archive` 与 bundle 里的 `docs-archive` 头。旧 tag（`v0.1.0`–`v0.9.0`）不改写，回填记录按 `manifest.version` 与实际 tag 对应，旧版发布检查不新增要求。已回填 R-001–R-009；R-008 的主审与补审分属两个源提交，manifest 逐文件记录来源。设计与错误码见 [design/archive.md](<design/archive.md>)，命令在 `tools/archive.mjs`。
 
 ## 文档体检
 
@@ -116,6 +129,7 @@ node tools/release.mjs check --tag v0.3.0 --reviewed-head bb2c6c0 --bundle .git/
 
 - [`design/git-files.md`](<design/git-files.md>) —— git 文件管理与提交回执的总设计
 - [`design/git-commit.md`](<design/git-commit.md>) —— 提交面（stage / commit）的设计与接口契约
+- [`design/archive.md`](<design/archive.md>) —— 归档分支：孤儿提交、manifest、回填多源、`Docs-Commit` 与发布/bundle/flow 核对
 - [`design/docs.md`](<design/docs.md>) —— 项目文档管理：七槽位、认领制、tag 即整合证明
 - [`design/diagrams.md`](<design/diagrams.md>) —— 图导：按阶段选图、`## 图示` 写法、留存与机器判不了什么
 - [`design/requirements/`](<design/requirements/>) —— 需求澄清：三档启用、四份初始问卷包、可选标准工程手段与记录约定

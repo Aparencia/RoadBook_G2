@@ -28,7 +28,7 @@
 3. **建设**：一步一笔提交，每笔跑 gate。`Roadbook-Gate` 写的是**本笔提交前**的读数；提交后再跑一次，下一笔的读数覆盖上一笔。红就先修，不跨步。
 4. **审查**：换一个新上下文（子代理或新会话），只给需求单、`git diff <起点>..<当前>`、gate 输出。审查者不看作者的解释。findings 必须带 `file:line` 与严重度；must-fix 清零才进上线。首圈（R-001）bootstrap：由 agent 代行 must-fix 裁决，审查单记录，发布由人验收；R-002 起恢复人裁。
 5. **上线**：`git worktree add <临时目录> v<版本>`，在副本里跑 gate；再开一个新会话只读 AGENTS / STATE / PROCESS，报当前版本、下一步、门禁命令。两件都过才算上线。
-6. **版本**：先把过程文档的结论上移到 `CHANGELOG.md` 与 `docs/decisions/`；写 CHANGELOG 一节（含回滚命令与本版提交哈希）；删除 `docs/specs/R-xxx.md`、`docs/reviews/R-xxx.md` 与打 tag 在同一笔，tag 打在发布提交上。可恢复性由 git 历史保证（删除前的提交仍在），发布后另做一份 `git bundle` 全量备份并 `git bundle verify`。
+6. **版本**：先把过程文档的结论上移；发布提交前用 `node tools/archive.mjs export` 把定稿需求单、审查单写入孤儿分支 `docs-archive`，记下返回的 `Docs-Commit`；写 CHANGELOG 一节（含回滚命令与本版提交哈希）；删除 `docs/specs/R-xxx.md`、`docs/reviews/R-xxx.md` 与打 tag 在同一笔，tag 打在发布提交上，注解另含 `Docs-Commit: <完整归档提交>`。v0.10.0 起由 `release check` 核对归档；旧 tag 不改写，按回填记录对应。发布后另做一份包含 `docs-archive` 的 `git bundle` 全量备份并 `git bundle verify`。
 7. **下一圈**：回写 STATE 记录区（圈状态、工作树、已发布版本、骨架改动数、未决、最近完成），想法池重排，结束。
 
 ## 需求单模板
@@ -64,14 +64,15 @@
 
 findings 写法：`file:line | must|should|nit | 一句话`。must-fix 必须为 0 才发布。
 
-## 发布清点（六条全过才打 tag）
+## 发布清点（七条全过才打 tag）
 
-1. 干净副本 gate 退出 0。
-2. gate 在发布提交前复跑为绿（不得用 `--skip-tests`），读数贴进发布报告。
-3. CHANGELOG 有本节，逐条带 R 号，含回滚命令与本版提交哈希。
-4. 决策与教训已上移；`docs/specs`、`docs/reviews` 为空；删除与打 tag 同一笔。
-5. 注解 tag 指向发布提交；发布后 `git bundle` 全量备份并 `git bundle verify`。
-6. STATE 的下一步指向下一圈需求或"待意图"。
+1. **先归档**：发布提交前用 `node tools/archive.mjs export --card R-xxx --version vX.Y.Z --source <定稿提交>` 把定稿需求单、审查单写入 `docs-archive`（一文件多源时重复 `--source`；本次先归档后删主分支文档），保留 `Docs-Commit`；归档冲突或写入失败不进发布提交。旧版本补档不改写旧 tag。
+2. 干净副本 gate 退出 0。
+3. gate 在发布提交前复跑为绿（不得用 `--skip-tests`），读数贴进发布报告。
+4. CHANGELOG 有本节，逐条带 R 号，含回滚命令与本版提交哈希。
+5. 决策与教训已上移；`docs/specs`、`docs/reviews` 为空；删除与打 tag 同一笔。
+6. 注解 tag 指向发布提交并含 `Docs-Commit: <完整归档提交>`（v0.10.0 起）；发布后 `archive verify --tag` 与 `release check` 通过，`git bundle` 全量备份（`--all`，含 `docs-archive`）并 `git bundle verify`。
+7. STATE 的下一步指向下一圈需求或"待意图"。
 
 ## 首圈 bootstrap（只对 R-001 有效）
 
