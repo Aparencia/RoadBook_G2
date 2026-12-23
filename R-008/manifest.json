@@ -1,0 +1,32 @@
+{
+  "format": 1,
+  "card": "R-008",
+  "version": "v0.8.0",
+  "sourceCommits": [
+    "14f64fd74a293443b35f2c523a6979c3e38397eb",
+    "e34fd7e2626832e1a8d5ffcb39f6f769b2807d8d"
+  ],
+  "files": [
+    {
+      "path": "review-addendum.md",
+      "sourceCommit": "14f64fd74a293443b35f2c523a6979c3e38397eb",
+      "sourcePath": "docs/reviews/R-008-addendum.md",
+      "bytes": 7115,
+      "sha256": "1e757c68f0aba5a6d0967303fa3b087e5e8d1099142792c7957a4dd6b4fd458b"
+    },
+    {
+      "path": "review.md",
+      "sourceCommit": "e34fd7e2626832e1a8d5ffcb39f6f769b2807d8d",
+      "sourcePath": "docs/reviews/R-008.md",
+      "bytes": 26925,
+      "sha256": "93a4fe58552b436f996dd69d56c993f5ed46b088dfe6a751adb1ef41316040bc"
+    },
+    {
+      "path": "spec.md",
+      "sourceCommit": "e34fd7e2626832e1a8d5ffcb39f6f769b2807d8d",
+      "sourcePath": "docs/specs/R-008.md",
+      "bytes": 24868,
+      "sha256": "a219a1c24bf53dbe7aafb3edeaa54717fcabe29e1412c937fd56a28576544dca"
+    }
+  ]
+}
