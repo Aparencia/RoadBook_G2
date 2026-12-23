@@ -43,6 +43,11 @@ export function git(args, opts = {}) {
   return { code: r.code, out: r.out.toString('utf8'), err: r.err };
 }
 
+/** 原始字节输出（不经过 UTF-8 解码；归档逐字节校验用） */
+export function gitBuffer(args, opts = {}) {
+  return run(args, opts);
+}
+
 /** -z 输出：按 NUL 切成段，末尾空段丢弃 */
 export function gitZ(args, opts = {}) {
   const r = run(args, opts);

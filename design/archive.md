@@ -40,29 +40,30 @@ docs-archive
 }
 ```
 
-- `spec.md` 来自 `docs/specs/R-xxx.md`；`review.md` 来自 `docs/reviews/R-xxx.md`；额外审查材料 `docs/reviews/R-xxx-<后缀>.md` 归档为 `review-<后缀>.md`（如 R-008 的补审单）。必需 `spec.md` 与 `review.md`；同一归档路径从多个源出现不同内容即冲突。
+- `spec.md` 来自 `docs/specs/R-xxx.md`；`review.md` 来自 `docs/reviews/R-xxx.md`；额外审查材料 `docs/reviews/R-xxx-<后缀>.md` 归档为 `review-<后缀>.md`（如 R-008 的补审单；后缀只许字母数字与单点/下划线/连字符，不得含 `..`，否则 `ARCHIVE_SOURCE_NAME_INVALID`）。必需 `spec.md` 与 `review.md`；同一归档路径从多个源出现不同内容即冲突。
 - `sourceCommit` 是文件级来源，因为最终材料可能跨多个提交。R-008 的需求单/主审单最后存在于 `e34fd7e`，补审单最后存在于 `14f64fd`；回填显式传两个 `--source`。普通圈传一个源提交。
-- `index.json` 由全部 manifest 派生，记录 `card`、`version`、`manifest` 相对路径与文件数；verify 每次复算，禁止手改。条目只追加：同目录同 manifest 为 `NOOP`，不同则 `ARCHIVE_CONFLICT`；版本号全局唯一，重复属于别的需求为 `ARCHIVE_VERSION_CONFLICT`。
+- `index.json` 由全部 manifest 派生，记录 `card`、`version`、`manifest` 相对路径与文件数；verify 每次复算，禁止手改。条目只追加：同目录同 manifest 为 `NOOP`，不同则 `ARCHIVE_CONFLICT`；版本号在归档记录与版本 tag 间全局唯一，重复属于别的需求或已被他卡 tag 占用为 `ARCHIVE_VERSION_CONFLICT`；同卡回填已有 tag 仍允许。
+- 归档文件按原始字节读取/写入/校验（Node `Buffer`，不先做 UTF-8 解码）；`bytes`、`sha256` 与 `show --file` 均针对源 blob 原字节，非 UTF-8 材料也不会被静默改写。manifest 与 index 是 UTF-8 JSON。
 
 ## 2. 写入与失败边界
 
 `exportArchive(root,{card,version,sources})`：
 
-1. 解析每个 `--source` 为完整提交；从提交树读 `docs/specs`、`docs/reviews`，不读工作树。只收匹配该卡的文件；收集/校验/生成 manifest 与下一版 index。
+1. 解析每个 `--source` 为完整提交；从提交树按原始字节读 `docs/specs`、`docs/reviews`，不读工作树。只收匹配该卡的文件；收集/校验/生成 manifest 与下一版 index。写前对生成的 manifest 复用同一 `validateManifest`，不会写入自己随后拒绝的条目。
 2. 在 `.git` 下建临时索引（`GIT_INDEX_FILE`）：已有归档则 `read-tree <tip>`，否则 `read-tree --empty`；对所有内容 `hash-object -w --stdin`，用 `update-index --add --cacheinfo 100644,<sha>,<path>` 写入；`write-tree` 后 `commit-tree`（首条无父、之后 `-p <oldTip>`）。
 3. `update-ref refs/heads/docs-archive <newCommit> <oldTip|000…>` 比较并交换；失败返回 `ARCHIVE_REF_UPDATE_FAILED`，不改 ref。临时索引在 `finally` 清理。成功后返回 `{code:"CREATED"|"NOOP", docsCommit, manifest, …}`。
 
-`export` 不要求主工作树干净，但只归档已提交材料。对象可能已写入但 ref 未动，是安全的“未见光对象”；不会污染主树。归档分支被检出、源缺失/不完整、版本或内容冲突都先拒绝，不改 ref。写入从不在 `main` 做提交，也不调用 `git add`/`git reset` 到主索引。
+`export` 不要求主工作树干净，但只归档已提交材料。对象可能已写入但 ref 未动，是安全的“未见光对象”；不会污染主树。归档分支被检出、源缺失/不完整、后缀非法、版本或内容冲突都先拒绝，不改 ref。写入从不在 `main` 做提交，也不调用 `git add`/`git reset` 到主索引。
 
 ## 3. 只读核对、定位与发布接入
 
 - `listArchive`：读 archive tip 的 `R-xxx` 目录与 manifest；分支不存在返回 `exists:false, records:[]`。
-- `readArchiveRecord` / `readArchiveFile`：只读 tip 的 manifest 与文件；`show --file` 原样输出文件内容，不追加换行，供逐字节比较。
-- `verifyArchiveTag(root, tag)`：要求注解 tag；取首行 `R-xxx`，核对 manifest schema、版本等于 tag、`index.json` 复算一致、tip 的归档目录恰好是 manifest 文件且 sha256/bytes 相符；逐文件核对 `sourceCommit` 是 tag 祖先且 `sourceCommit:sourcePath` 字节一致。
+- `readArchiveRecord` / `readArchiveFile`：只读 tip 的 manifest 与文件；`show --file` 以 Buffer 原样输出文件字节（含 `manifest.json` 的存档原文），不追加换行；`--json` 模式才按 UTF-8 文本放入 JSON。
+- `verifyArchiveTag(root, tag)`：要求注解 tag；取首行 `R-xxx`，核对 manifest schema、版本等于 tag、`index.json` 复算一致；根树只能有 `index.json`（100644 blob）与各记录目录（040000 tree），不得有未登记杂项；每个记录目录必须恰好为 `manifest.json` 与 manifest 列出文件、全部为 100644 blob，无子目录/可执行位/symlink，逐文件按原始字节核对 sha256/bytes；再逐文件核对 `sourceCommit` 是 tag 祖先且 `sourceCommit:sourcePath` 原字节一致。
   - `v0.10.0` 起（`requiresDocsCommit`）必须有一行 `Docs-Commit: <40hex>`，该提交可解析且是 archive tip 祖先；其树里 `R-xxx/manifest.json` 与 tip manifest 相同，文件经同一规则核对。
   - 回填的旧 tag（`< v0.10.0`）无 `Docs-Commit` 时按 `manifest.version === tag` 对应，不修改旧 tag。单个 `Docs-Commit` 重复、格式错、不可解析、不在归档历史、缺该记录或与 tip 不一致各有稳定错误码。
-- `verifyAllArchives`：核对 tip index 后，按每个 manifest 的 version 调 `verifyArchiveTag`；全部通过才退出 0。`archive verify --all` 用它。
-- `release check`：仅当 tag 版本 `>= v0.10.0` 且仓库有 `tools/archive.mjs` 时新增 `archive` 检查（旧版本/旧夹具不新增）；tag 不可用时该项 `[跳过]`。带 `--bundle` 时另要求 bundle 的 `refs/heads/docs-archive` 头存在，且 `Docs-Commit` 是该头祖先（bundle 以头为可达根，因此证明其包含归档提交）。
+- `verifyAllArchives`：先要求归档非空、版本在所有记录间唯一、tip index 与根树一致；再枚举仓库全部版本 tag（`vX.Y.Z`），要求每个 tag 有对应归档记录且 `verifyArchiveTag` 通过并核对 card 归属，同时每条记录的 version 都有真实 tag。`archive verify --all` 用它；空归档/缺记录/重复版本不会被当成成功。
+- `release check`：仅当 tag 版本 `>= v0.10.0` 且仓库有 `tools/archive.mjs` 时新增 `archive` 检查（旧版本/旧夹具不新增）；tag 不可用时该项 `[跳过]`。带 `--bundle` 时先在一个空的临时 bare 仓库里做 `git bundle verify`（带 prerequisite 的 thin bundle 会在这一关失败），再 `list-heads` 与 `bundle unbundle` 到该隔离对象库；要求 `refs/heads/docs-archive` 头存在、`Docs-Commit` 提交对象真实存在于 bundle 数据中，且在该隔离库内是归档头的祖先。这样不以源仓库已有对象为依据误判备份完整。
 - `flow`：已交付且归档 manifest.version 等于发布 tag 时，附加只读 `archive:{ref:"docs-archive",path, docsCommit, version}`；`docsCommit` 是首次加入该 `R-xxx/manifest.json` 的归档提交（`git log --diff-filter=A`），不是随后前移的 tip。未交付或版本不符为 `null`，文本只给提示，不改阶段、不写入 `missing`。
 
 ## 4. 图 1 · 数据流（定稿文档如何进入归档并被核对）
@@ -96,7 +97,7 @@ sequenceDiagram
   Author->>Tag: bundle create --all / verify
   Author->>Check: check --tag --reviewed-head --bundle
   Check->>Arc: verify 记录、索引、源文件、Docs-Commit
-  Check->>Tag: 核对 bundle 含 docs-archive 头且包含 Docs-Commit
+  Check->>Tag: 隔离裸库 verify/unbundle，核对 bundle 内 docs-archive 头与 Docs-Commit 对象
 ```
 
 ## 6. 错误码与证据
@@ -104,14 +105,15 @@ sequenceDiagram
 | 场景 | 退出码 | 代表错误码 |
 |---|---:|---|
 | 用法/缺参/非法卡号或版本 | 2 | CLI 用法文本 |
-| 源提交不可解析/缺定稿文件/同源文件冲突 | 1 | `ARCHIVE_SOURCE_UNRESOLVED` / `ARCHIVE_SOURCE_INCOMPLETE` / `ARCHIVE_SOURCE_CONFLICT` |
-| 归档分支被检出/同需求冲突/版本被占用 | 1 | `ARCHIVE_CHECKED_OUT` / `ARCHIVE_CONFLICT` / `ARCHIVE_VERSION_CONFLICT` |
-| 归档或索引/清单被篡改 | 1 | `ARCHIVE_FILE_MISMATCH` / `ARCHIVE_INDEX_MISMATCH` / `ARCHIVE_MANIFEST_INVALID` |
+| 源提交不可解析/缺定稿文件/同源文件冲突/后缀非法 | 1 | `ARCHIVE_SOURCE_UNRESOLVED` / `ARCHIVE_SOURCE_INCOMPLETE` / `ARCHIVE_SOURCE_CONFLICT` / `ARCHIVE_SOURCE_NAME_INVALID` |
+| 归档分支被检出/同需求冲突/版本或 tag 被占用 | 1 | `ARCHIVE_CHECKED_OUT` / `ARCHIVE_CONFLICT` / `ARCHIVE_VERSION_CONFLICT` |
+| 归档或索引/清单被篡改、树模式/根层异常 | 1 | `ARCHIVE_FILE_MISMATCH` / `ARCHIVE_INDEX_MISMATCH` / `ARCHIVE_MANIFEST_INVALID` / `ARCHIVE_MODE_INVALID` / `ARCHIVE_UNEXPECTED_ROOT_ENTRY` / `ARCHIVE_UNEXPECTED_FILE` |
+| 全量核对发现空归档/缺记录/重复版本 | 1 | `ARCHIVE_EMPTY` / `ARCHIVE_RECORD_MISSING` / `ARCHIVE_VERSION_DUPLICATE` / `TAG_MISSING` |
 | 新 tag 缺/错 `Docs-Commit`、源不是祖先 | 1 | `DOCS_COMMIT_MISSING` / `DOCS_COMMIT_UNRESOLVED` / `DOCS_COMMIT_NOT_ARCHIVED` / `DOCS_COMMIT_RECORD_MISMATCH` / `SOURCE_NOT_ANCESTOR` |
 | tag 版本与记录版本不符 | 1 | `ARCHIVE_VERSION_MISMATCH` |
 | 旧 tag | — | 不触发 `archive` 检查，旧发布证据规则原样 |
 
-所有业务失败统一返回 `{ok:false,code,message}`（JSON 模式 stdout 一行；否则 stderr `[红] CODE：message`），退出 1；用法/环境退出 2。新增测试不改既有 132 条；`archive.test.mjs` 13 条覆盖归档核心，`archive-integration.test.mjs` 5 条覆盖发布/bundle/flow 接入；旧 `release.test.mjs`、`flow.test.mjs` 保持原断言。
+所有业务失败统一返回 `{ok:false,code,message}`（JSON 模式 stdout 一行；否则 stderr `[红] CODE：message`），退出 1；用法/环境退出 2。新增测试不改既有 132 条；`archive.test.mjs` 20 条覆盖归档核心与审查回归（M1–M4、S1–S3），`archive-integration.test.mjs` 6 条覆盖发布/bundle/flow 接入与 M5 thin bundle 回归；旧 `release.test.mjs`、`flow.test.mjs` 保持原断言。测试夹具用隔离的全局/系统 git 配置与局部 `gpgsign=false`，不依赖宿主签名设置。
 
 ## 7. 刻意没做的
 

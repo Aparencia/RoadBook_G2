@@ -30,7 +30,7 @@ node tools/receipt.mjs commit --expect-tree <stage 输出的树> --card R-001 --
 node tools/receipt.mjs show --rev HEAD
 ```
 
-自检：`node --test tools/test/`（150 条，含负控）。
+自检：`node --test tools/test/`（158 条，含负控）。
 
 ## 归档分支与可追溯发布（R-010）
 
@@ -44,6 +44,8 @@ node tools/archive.mjs verify --tag v0.9.0      # 或 --all
 ```
 
 `v0.10.0` 起的注解 tag 增加一行 `Docs-Commit: <完整归档提交>`；仓库含 `tools/archive.mjs` 时 `release check` 自动多核对 `archive` 与 bundle 里的 `docs-archive` 头。旧 tag（`v0.1.0`–`v0.9.0`）不改写，回填记录按 `manifest.version` 与实际 tag 对应，旧版发布检查不新增要求。已回填 R-001–R-009；R-008 的主审与补审分属两个源提交，manifest 逐文件记录来源。设计与错误码见 [design/archive.md](<design/archive.md>)，命令在 `tools/archive.mjs`。
+
+归档文件按源 blob 原字节保存与校验；`archive verify --all` 要求归档非空、版本唯一且每个版本 tag 都有对应记录；归档记录目录/根树的模式与杂项也会核对。bundle 检查在空的隔离对象库中 `verify`/`unbundle`，带 prerequisite 的 thin bundle 不会借源仓库对象误绿。
 
 ## 文档体检
 

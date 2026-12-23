@@ -179,7 +179,11 @@ export function main(argv) {
       printFailure(result, opts);
       return;
     }
-    if (opts.json) process.stdout.write(JSON.stringify({ ok: true, card: opts.card, file: opts.file, content: result.content }) + '\n');
+    if (opts.json) {
+      process.stdout.write(
+        JSON.stringify({ ok: true, card: opts.card, file: opts.file, content: result.content.toString('utf8') }) + '\n',
+      );
+    }
     else process.stdout.write(result.content);
     return;
   }
@@ -198,7 +202,7 @@ export function main(argv) {
           branch: result.branch,
           docsCommit: result.tip,
           manifest: result.manifest,
-          files: result.files,
+          files: result.files.map((file) => ({ path: file.path, content: file.content.toString('utf8') })),
         }) + '\n',
       );
       return;
@@ -210,7 +214,7 @@ export function main(argv) {
     const order = (name) => (name === 'spec.md' ? '0' : name === 'review.md' ? '1' : `2-${name}`);
     for (const file of [...result.files].sort((a, b) => order(a.path).localeCompare(order(b.path)))) {
       lines.push(`----- ${file.path} -----`);
-      lines.push(file.content.replace(/\r?\n$/, ''));
+      lines.push(file.content.toString('utf8').replace(/\r?\n$/, ''));
     }
     process.stdout.write(`${lines.join('\n')}\n`);
     return;

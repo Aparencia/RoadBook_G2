@@ -1,6 +1,7 @@
 // tools/lib/release.mjs · 发布证据链：只读核对 tag 的发布事实
 // 规范见 docs/specs/R-004.md。所有判定只读 git 对象；不写盘、不建 worktree。
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { git, gitZ, resolveCommit } from './git.mjs';
 import { requiresDocsCommit, verifyArchiveTag } from './archive.mjs';
@@ -149,33 +150,46 @@ function checkBundle(root, tag, bundle, requireArchive = false) {
   if (!bundle) return skip('bundle', '未给 --bundle');
   if (!fs.existsSync(bundle)) return fail('bundle', `文件不存在：${bundle}`);
 
-  const verify = git(['bundle', 'verify', bundle], { cwd: root });
-  if (verify.code !== 0) return fail('bundle', `verify 失败：${(verify.err || verify.out).trim()}`);
+  const isolated = fs.mkdtempSync(path.join(os.tmpdir(), 'rb-bundle-check-'));
+  try {
+    const bare = path.join(isolated, 'repo.git');
+    const init = git(['init', '--bare', '-q', bare], { cwd: isolated });
+    if (init.code !== 0) return fail('bundle', `无法建隔离校验仓库：${(init.err || init.out).trim()}`);
+    // 在空对象库中 verify：带 prerequisite / 依赖外层仓库对象的 thin bundle 会在这里失败。
+    const verify = git(['bundle', 'verify', bundle], { cwd: bare });
+    if (verify.code !== 0) {
+      const detail = `${verify.err || verify.out}`.replace(/\s+/g, ' ').trim();
+      return fail('bundle', `隔离 verify 失败（不完整、非自包含或损坏）：${detail}`);
+    }
 
-  const heads = git(['bundle', 'list-heads', bundle], { cwd: root });
-  if (heads.code !== 0) return fail('bundle', `list-heads 失败：${(heads.err || heads.out).trim()}`);
-  const refs = heads.out
-    .split(/\r?\n/)
-    .map((line) => line.trim().split(/\s+/).pop())
-    .filter(Boolean);
-  if (!refs.includes(`refs/tags/${tag}`)) return fail('bundle', `不含 refs/tags/${tag}`);
-  if (requireArchive) {
+    const heads = git(['bundle', 'list-heads', bundle], { cwd: bare });
+    if (heads.code !== 0) return fail('bundle', `list-heads 失败：${(heads.err || heads.out).trim()}`);
     const entries = heads.out
       .split(/\r?\n/)
       .map((line) => line.trim().split(/\s+/))
       .filter((cols) => cols.length >= 2);
-    const archiveHead = entries.find((cols) => cols.slice(1).join(' ') === 'refs/heads/docs-archive')?.[0];
-    if (!archiveHead) return fail('bundle', '不含 refs/heads/docs-archive');
-    const docsCommit = docsCommitInTag(root, tag);
-    if (!docsCommit) return fail('bundle', 'tag 注解缺 Docs-Commit，无法核对归档备份');
-    const ancestor = git(['merge-base', '--is-ancestor', docsCommit, archiveHead], { cwd: root });
-    if (ancestor.code !== 0) {
-      return fail('bundle', `docs-archive 头 ${archiveHead.slice(0, 7)} 不包含 Docs-Commit ${docsCommit.slice(0, 7)}`);
+    const refs = entries.map((cols) => cols.slice(1).join(' '));
+    if (!refs.includes(`refs/tags/${tag}`)) return fail('bundle', `不含 refs/tags/${tag}`);
+    if (requireArchive) {
+      const archiveHead = entries.find((cols) => cols.slice(1).join(' ') === 'refs/heads/docs-archive')?.[0];
+      if (!archiveHead) return fail('bundle', '不含 refs/heads/docs-archive');
+      const docsCommit = docsCommitInTag(root, tag);
+      if (!docsCommit) return fail('bundle', 'tag 注解缺 Docs-Commit，无法核对归档备份');
+      const unpack = git(['bundle', 'unbundle', bundle], { cwd: bare });
+      if (unpack.code !== 0) return fail('bundle', `隔离还原失败：${(unpack.err || unpack.out).trim()}`);
+      const exists = git(['cat-file', '-e', `${docsCommit}^{commit}`], { cwd: bare });
+      if (exists.code !== 0) return fail('bundle', `bundle 不包含 Docs-Commit 对象 ${docsCommit.slice(0, 7)}`);
+      const ancestor = git(['merge-base', '--is-ancestor', docsCommit, archiveHead], { cwd: bare });
+      if (ancestor.code !== 0) {
+        return fail('bundle', `bundle 内 docs-archive 头 ${archiveHead.slice(0, 7)} 不包含 Docs-Commit ${docsCommit.slice(0, 7)}`);
+      }
+      return pass('bundle', `verify ok（隔离对象库）；refs/tags/${tag}；docs-archive ${archiveHead.slice(0, 7)}`);
     }
-    return pass('bundle', `verify ok；refs/tags/${tag}；docs-archive ${archiveHead.slice(0, 7)}`);
-  }
 
-  return pass('bundle', `verify ok；refs/tags/${tag}`);
+    return pass('bundle', `verify ok；refs/tags/${tag}`);
+  } finally {
+    fs.rmSync(isolated, { recursive: true, force: true });
+  }
 }
 
 /**

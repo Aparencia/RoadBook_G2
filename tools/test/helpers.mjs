@@ -6,7 +6,15 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export function sh(cwd, args) {
-  return execFileSync('git', args, { cwd, encoding: 'utf8' });
+  return execFileSync('git', args, {
+    cwd,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      GIT_CONFIG_NOSYSTEM: '1',
+      GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null',
+    },
+  });
 }
 
 export function makeRepo() {
@@ -15,6 +23,8 @@ export function makeRepo() {
   sh(dir, ['config', 'user.email', 'test@example.invalid']);
   sh(dir, ['config', 'user.name', 'test']);
   sh(dir, ['config', 'core.autocrlf', 'false']);
+  sh(dir, ['config', 'commit.gpgsign', 'false']);
+  sh(dir, ['config', 'tag.gpgsign', 'false']);
   return dir;
 }
 

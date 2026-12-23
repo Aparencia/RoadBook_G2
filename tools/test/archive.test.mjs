@@ -429,3 +429,194 @@ test('空归档与用法：list 空成功、缺必填退出 2、--help 退出 0'
   const badCard = archiveCli(repo, ['show', '--card', 'R-1']);
   assert.equal(badCard.status, 2);
 });
+
+test('审查回归 M1：verify --all 拒绝空归档与缺记录的旧 tip', () => {
+  const repo = makeRepo();
+  const s1 = commit(
+    repo,
+    { 'docs/specs/R-001.md': '# one\n', 'docs/reviews/R-001.md': '# one review\n' },
+    's1',
+  );
+  const r1 = exportOne(repo, { card: 'R-001', version: 'v0.1.0', sources: [s1] });
+  assert.equal(r1.status, 0, r1.stderr || r1.stdout);
+  releaseCommit = s1;
+  tag(repo, 'v0.1.0', message('R-001', 'v0.1.0'), s1);
+  const s2 = commit(
+    repo,
+    { 'docs/specs/R-002.md': '# two\n', 'docs/reviews/R-002.md': '# two review\n' },
+    's2',
+  );
+  const r2 = exportOne(repo, { card: 'R-002', version: 'v0.2.0', sources: [s2] });
+  assert.equal(r2.status, 0, r2.stderr || r2.stdout);
+  releaseCommit = s2;
+  tag(repo, 'v0.2.0', message('R-002', 'v0.2.0'), s2);
+  assert.equal(archiveCli(repo, ['verify', '--all', '--json']).status, 0);
+
+  sh(repo, ['update-ref', REF, r1.data.docsCommit, r2.data.docsCommit]);
+  const rolled = archiveCli(repo, ['verify', '--all', '--json']);
+  assert.equal(rolled.status, 1);
+  assert.equal(rolled.data.code, 'ARCHIVE_RECORD_MISSING');
+
+  const emptyRepo = makeRepo();
+  const main = sh(emptyRepo, ['symbolic-ref', '--short', 'HEAD']).trim();
+  commit(emptyRepo, { 'README.md': '# x\n' }, 'init');
+  sh(emptyRepo, ['checkout', '-q', '--orphan', 'docs-archive']);
+  sh(emptyRepo, ['rm', '-rf', '-q', '.']);
+  writeFile(emptyRepo, 'index.json', '{"format":1,"records":[]}\n');
+  sh(emptyRepo, ['add', 'index.json']);
+  sh(emptyRepo, ['commit', '-qm', 'empty archive']);
+  sh(emptyRepo, ['checkout', '-q', main]);
+  const empty = archiveCli(emptyRepo, ['verify', '--all', '--json']);
+  assert.equal(empty.status, 1);
+  assert.equal(empty.data.code, 'ARCHIVE_EMPTY');
+});
+
+test('审查回归 M2：verify --all 拒绝重复版本记录，不把别卡 tag 当自己通过', () => {
+  const repo = makeRepo();
+  const s1 = commit(
+    repo,
+    { 'docs/specs/R-001.md': '# one\n', 'docs/reviews/R-001.md': '# one review\n' },
+    's1',
+  );
+  const r1 = exportOne(repo, { card: 'R-001', version: 'v0.1.0', sources: [s1] });
+  assert.equal(r1.status, 0);
+  releaseCommit = s1;
+  tag(repo, 'v0.1.0', message('R-001', 'v0.1.0'), s1);
+  const s2 = commit(
+    repo,
+    { 'docs/specs/R-002.md': '# two\n', 'docs/reviews/R-002.md': '# two review\n' },
+    's2',
+  );
+  const r2 = exportOne(repo, { card: 'R-002', version: 'v0.2.0', sources: [s2] });
+  assert.equal(r2.status, 0);
+  releaseCommit = s2;
+  tag(repo, 'v0.2.0', message('R-002', 'v0.2.0'), s2);
+  const main = sh(repo, ['symbolic-ref', '--short', 'HEAD']).trim();
+  sh(repo, ['checkout', '-q', 'docs-archive']);
+  const m2 = JSON.parse(gitShow(repo, 'HEAD', 'R-002/manifest.json'));
+  m2.version = 'v0.1.0';
+  writeFile(repo, 'R-002/manifest.json', JSON.stringify(m2, null, 2) + '\n');
+  const idx = JSON.parse(gitShow(repo, 'HEAD', 'index.json'));
+  idx.records.find((entry) => entry.card === 'R-002').version = 'v0.1.0';
+  writeFile(repo, 'index.json', JSON.stringify(idx, null, 2) + '\n');
+  sh(repo, ['add', '--', 'R-002/manifest.json', 'index.json']);
+  sh(repo, ['commit', '-qm', 'tamper version']);
+  sh(repo, ['checkout', '-q', main]);
+  const verified = archiveCli(repo, ['verify', '--all', '--json']);
+  assert.equal(verified.status, 1);
+  assert.equal(verified.data.code, 'ARCHIVE_VERSION_DUPLICATE');
+});
+
+test('审查回归 M3：非 UTF-8 源按原始 Buffer 归档与校验，show --file 原样输出字节', () => {
+  const repo = makeRepo();
+  const specBytes = Buffer.from([0x23, 0x20, 0x52, 0x2d, 0x30, 0x31, 0x30, 0x20, 0xff, 0xfe, 0x41, 0x0a]);
+  fs.mkdirSync(path.join(repo, 'docs/specs'), { recursive: true });
+  fs.mkdirSync(path.join(repo, 'docs/reviews'), { recursive: true });
+  fs.writeFileSync(path.join(repo, 'docs/specs/R-010.md'), specBytes);
+  fs.writeFileSync(path.join(repo, 'docs/reviews/R-010.md'), '# review\n');
+  sh(repo, ['add', '-A']);
+  sh(repo, ['commit', '-qm', 'binary spec bytes']);
+  const source = headSha(repo);
+  const exported = exportOne(repo, { card: 'R-010', sources: [source] });
+  assert.equal(exported.status, 0, exported.stderr || exported.stdout);
+  const docs = exported.data.docsCommit;
+  const archived = spawnSync('git', ['show', `${docs}:R-010/spec.md`], { cwd: repo }).stdout;
+  assert.ok(Buffer.isBuffer(archived));
+  assert.ok(archived.equals(specBytes));
+  const manifest = JSON.parse(sh(repo, ['show', `${docs}:R-010/manifest.json`]));
+  const entry = manifest.files.find((file) => file.path === 'spec.md');
+  assert.equal(entry.bytes, specBytes.length);
+  assert.equal(entry.sha256, crypto.createHash('sha256').update(specBytes).digest('hex'));
+  releaseCommit = source;
+  tag(repo, 'v0.10.0', message('R-010', 'v0.10.0', docs), source);
+  const verified = archiveCli(repo, ['verify', '--tag', 'v0.10.0', '--json']);
+  assert.equal(verified.status, 0, verified.stderr || verified.stdout);
+  const shown = spawnSync(process.execPath, [ARCHIVE, 'show', '--card', 'R-010', '--file', 'spec.md', '--cwd', repo]);
+  assert.equal(shown.status, 0);
+  assert.ok(shown.stdout.equals(specBytes));
+});
+
+test('审查回归 M4：已有他卡 tag 的版本不能被新卡复用；同卡回填仍允许', () => {
+  const { repo, source } = fixture();
+  releaseCommit = source;
+  tag(repo, 'v0.9.0', message('R-009', 'v0.9.0'), source);
+  const r = exportOne(repo, { card: 'R-001', version: 'v0.9.0', sources: [source] });
+  assert.equal(r.status, 1);
+  assert.equal(r.data.code, 'ARCHIVE_VERSION_CONFLICT');
+  assert.equal(refSha(repo), null);
+
+  const same = makeRepo();
+  const s = commit(
+    same,
+    { 'docs/specs/R-010.md': '# ten\n', 'docs/reviews/R-010.md': '# review\n' },
+    's',
+  );
+  releaseCommit = s;
+  tag(same, 'v0.9.0', message('R-010', 'v0.9.0'), s);
+  const backfill = exportOne(same, { card: 'R-010', version: 'v0.9.0', sources: [s] });
+  assert.equal(backfill.status, 0, backfill.stderr || backfill.stdout);
+  assert.equal(archiveCli(same, ['verify', '--tag', 'v0.9.0', '--json']).status, 0);
+});
+
+test('审查回归 S1：可执行位与根层未登记杂项都会判红', () => {
+  const { repo, source } = fixture();
+  const main = sh(repo, ['symbolic-ref', '--short', 'HEAD']).trim();
+  const exported = exportOne(repo, { sources: [source] });
+  assert.equal(exported.status, 0);
+  const original = refSha(repo);
+  releaseCommit = source;
+  tag(repo, 'v0.10.0', message('R-001', 'v0.10.0', original), source);
+  sh(repo, ['checkout', '-q', 'docs-archive']);
+  sh(repo, ['update-index', '--chmod=+x', 'R-001/spec.md']);
+  sh(repo, ['commit', '-qm', 'chmod spec']);
+  sh(repo, ['checkout', '-q', main]);
+  const mode = archiveCli(repo, ['verify', '--tag', 'v0.10.0', '--json']);
+  assert.equal(mode.status, 1);
+  assert.equal(mode.data.code, 'ARCHIVE_MODE_INVALID');
+
+  sh(repo, ['update-ref', REF, original]);
+  sh(repo, ['checkout', '-q', 'docs-archive']);
+  writeFile(repo, 'stray.txt', 'x\n');
+  sh(repo, ['add', '--', 'stray.txt']);
+  sh(repo, ['commit', '-qm', 'stray root file']);
+  sh(repo, ['checkout', '-q', main]);
+  const stray = archiveCli(repo, ['verify', '--tag', 'v0.10.0', '--json']);
+  assert.equal(stray.status, 1);
+  assert.equal(stray.data.code, 'ARCHIVE_UNEXPECTED_ROOT_ENTRY');
+});
+
+test('审查回归 S2：含 .. 的额外审查文件名导出前拒绝，不产生自判非法 tip', () => {
+  const repo = makeRepo();
+  const s = commit(
+    repo,
+    {
+      'docs/specs/R-001.md': '# one\n',
+      'docs/reviews/R-001.md': '# review\n',
+      'docs/reviews/R-001-v1..2.md': '# bad suffix\n',
+    },
+    'unsafe suffix',
+  );
+  const r = exportOne(repo, { card: 'R-001', version: 'v0.10.0', sources: [s] });
+  assert.equal(r.status, 1);
+  assert.equal(r.data.code, 'ARCHIVE_SOURCE_NAME_INVALID');
+  assert.equal(refSha(repo), null);
+});
+
+test('审查回归 S3：fixture 子进程不受全局 commit.gpgsign=true 影响', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rb-global-gitconfig-'));
+  const globalConfig = path.join(dir, 'global.gitconfig');
+  fs.writeFileSync(globalConfig, '[commit]\n\tgpgsign = true\n[tag]\n\tgpgsign = true\n');
+  const previous = process.env.GIT_CONFIG_GLOBAL;
+  process.env.GIT_CONFIG_GLOBAL = globalConfig;
+  try {
+    const repo = makeRepo();
+    writeFile(repo, 'a.txt', 'x\n');
+    sh(repo, ['add', '--', 'a.txt']);
+    sh(repo, ['commit', '-qm', 'must not invoke gpg']);
+    assert.ok(headSha(repo));
+  } finally {
+    if (previous === undefined) delete process.env.GIT_CONFIG_GLOBAL;
+    else process.env.GIT_CONFIG_GLOBAL = previous;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

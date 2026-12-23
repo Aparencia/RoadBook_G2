@@ -315,3 +315,22 @@ test('旧版本 v0.9.0 不新增 archive 检查；flow 缺档案仍已交付且 
   const text = runCli(FLOW, ['--card', 'R-009', '--cwd', old.repo]);
   assert.match(text.stdout, /归档：未找到对应版本的档案（仅提示，不影响阶段）/);
 });
+
+test('审查回归 M5：带 prerequisite 的 thin bundle 不能借外层对象库判绿', () => {
+  const { repo, reviewHead, docsCommit } = releaseRepo();
+  // 造一个 docs-archive 新 tip C2（同一棵树、父为 Docs-Commit C1）；归档记录仍指向 C1。
+  const tree = sh(repo, ['rev-parse', `${docsCommit}^{tree}`]).trim();
+  const c2 = sh(repo, ['commit-tree', tree, '-p', docsCommit, '-m', 'extra archive commit']).trim();
+  sh(repo, ['update-ref', 'refs/heads/docs-archive', c2, docsCommit]);
+  const thin = path.join(repo, '.git', 'thin.bundle');
+  sh(repo, ['bundle', 'create', thin, 'refs/tags/v0.10.0', 'refs/heads/docs-archive', `^${docsCommit}`]);
+
+  const checked = releaseJson(repo, reviewHead, ['--bundle', thin]);
+  assert.equal(checked.status, 1, JSON.stringify(checked.data));
+  assert.equal(byKey(checked.data).archive, 'pass');
+  assert.equal(byKey(checked.data).bundle, 'fail');
+  assert.match(
+    checked.data.checks.find((check) => check.key === 'bundle').detail,
+    /隔离 verify 失败/,
+  );
+});

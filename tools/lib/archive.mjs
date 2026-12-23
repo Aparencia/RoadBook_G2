@@ -3,7 +3,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { absoluteGitDir, git, gitZ, resolveCommit } from './git.mjs';
+import { absoluteGitDir, git, gitBuffer, gitZ, resolveCommit } from './git.mjs';
 
 export const ARCHIVE_REF = 'refs/heads/docs-archive';
 export const ARCHIVE_BRANCH = 'docs-archive';
@@ -18,8 +18,8 @@ export function canonicalJson(value) {
   return `${JSON.stringify(value, null, 2)}\n`;
 }
 
-function sha256(text) {
-  return crypto.createHash('sha256').update(Buffer.from(text, 'utf8')).digest('hex');
+function sha256(value) {
+  return crypto.createHash('sha256').update(Buffer.isBuffer(value) ? value : Buffer.from(value, 'utf8')).digest('hex');
 }
 
 export function parseVersion(value) {
@@ -33,20 +33,24 @@ export function requiresDocsCommit(value) {
   return Boolean(v && (v.major > 0 || (v.major === 0 && v.minor >= 10)));
 }
 
+function safeReviewSuffix(suffix) {
+  return Boolean(suffix) && /^[A-Za-z0-9._-]+$/.test(suffix) && !suffix.includes('..');
+}
+
 /** 归档内简单文件名 → 原始 docs 路径；不认识返回 null。 */
 export function sourcePathForArchive(card, archivePath) {
   if (archivePath === 'spec.md') return `docs/specs/${card}.md`;
   if (archivePath === 'review.md') return `docs/reviews/${card}.md`;
   if (typeof archivePath !== 'string' || !/^[A-Za-z0-9._-]+$/.test(archivePath) || archivePath.includes('..')) return null;
   const m = /^review-([A-Za-z0-9._-]+)\.md$/.exec(archivePath);
-  return m ? `docs/reviews/${card}-${m[1]}.md` : null;
+  return m && safeReviewSuffix(m[1]) ? `docs/reviews/${card}-${m[1]}.md` : null;
 }
 
 function archivePathForSource(card, sourcePath) {
   if (sourcePath === `docs/specs/${card}.md`) return 'spec.md';
   if (sourcePath === `docs/reviews/${card}.md`) return 'review.md';
   const m = new RegExp(`^docs/reviews/${card}-([A-Za-z0-9._-]+)\\.md$`).exec(sourcePath);
-  return m ? `review-${m[1]}.md` : null;
+  return m && safeReviewSuffix(m[1]) ? `review-${m[1]}.md` : null;
 }
 
 function fail(code, message, extra = {}) {
@@ -159,34 +163,85 @@ export function listArchive(root) {
   };
 }
 
+function parseTreeEntries(parts) {
+  const entries = [];
+  for (const part of parts) {
+    const m = /^(\d+) (\w+) ([0-9a-f]+)\t([\s\S]+)$/.exec(part);
+    if (!m) return null;
+    entries.push({ mode: m[1], type: m[2], oid: m[3], path: m[4] });
+  }
+  return entries;
+}
+
 function verifyRecordTree(root, rev, card, manifest) {
   const expected = new Set(['manifest.json', ...manifest.files.map((entry) => entry.path)]);
-  const listing = gitZ(['ls-tree', '-r', '--name-only', '-z', rev, '--', card], { cwd: root });
+  const listing = gitZ(['ls-tree', '-r', '-z', rev, '--', card], { cwd: root });
   if (listing.code !== 0) return fail('ARCHIVE_TREE_FAILED', listing.err.trim() || `读不到 ${rev}:${card}`);
+  const entries = parseTreeEntries(listing.parts);
+  if (entries === null) return fail('ARCHIVE_TREE_FAILED', `${rev}:${card} 的树条目无法解析`);
   const prefix = `${card}/`;
-  const actual = new Set();
-  for (const full of listing.parts) {
-    if (!full.startsWith(prefix)) continue;
-    const rel = full.slice(prefix.length);
-    actual.add(rel);
-    if (!expected.has(rel)) return fail('ARCHIVE_UNEXPECTED_FILE', `${rev}:${full} 不在 manifest 中`);
+  const actual = new Map();
+  for (const entry of entries) {
+    if (!entry.path.startsWith(prefix)) return fail('ARCHIVE_UNEXPECTED_FILE', `${rev}:${entry.path} 不在 ${card} 下`);
+    const rel = entry.path.slice(prefix.length);
+    if (actual.has(rel)) return fail('ARCHIVE_TREE_INVALID', `${rev}:${entry.path} 重复`);
+    actual.set(rel, entry);
+    if (!expected.has(rel)) return fail('ARCHIVE_UNEXPECTED_FILE', `${rev}:${entry.path} 不在 manifest 中`);
+    if (entry.mode !== '100644' || entry.type !== 'blob') {
+      return fail('ARCHIVE_MODE_INVALID', `${rev}:${entry.path} 不是普通 100644 blob（${entry.mode} ${entry.type}）`);
+    }
   }
+  for (const rel of expected) {
+    if (!actual.has(rel)) return fail('ARCHIVE_FILE_MISSING', `${rev}:${card}/${rel} 缺失`);
+  }
+  if (!actual.has('manifest.json')) return fail('ARCHIVE_FILE_MISSING', `${rev}:${card}/manifest.json 缺失`);
   for (const entry of manifest.files) {
-    const shown = git(['show', `${rev}:${card}/${entry.path}`], { cwd: root });
+    const shown = gitBuffer(['show', `${rev}:${card}/${entry.path}`], { cwd: root });
     if (shown.code !== 0) return fail('ARCHIVE_FILE_MISSING', `${rev}:${card}/${entry.path} 缺失`);
-    const bytes = Buffer.byteLength(shown.out, 'utf8');
-    if (bytes !== entry.bytes || sha256(shown.out) !== entry.sha256) {
+    if (shown.out.length !== entry.bytes || sha256(shown.out) !== entry.sha256) {
       return fail('ARCHIVE_FILE_MISMATCH', `${rev}:${card}/${entry.path} 与 manifest 不符`);
     }
   }
   return { ok: true };
 }
 
+function verifyRootTree(root, tip, manifests) {
+  const listing = gitZ(['ls-tree', '-z', tip], { cwd: root });
+  if (listing.code !== 0) return fail('ARCHIVE_TREE_FAILED', listing.err.trim() || `读不到 ${tip} 的根树`);
+  const entries = parseTreeEntries(listing.parts);
+  if (entries === null) return fail('ARCHIVE_TREE_FAILED', `${tip} 的根树条目无法解析`);
+  const allowedCards = new Set(manifests.map((entry) => entry.card));
+  const names = new Set();
+  for (const entry of entries) {
+    const name = entry.path;
+    if (names.has(name)) return fail('ARCHIVE_ROOT_MISMATCH', `根树重复条目：${name}`);
+    names.add(name);
+    if (name === 'index.json') {
+      if (entry.mode !== '100644' || entry.type !== 'blob') {
+        return fail('ARCHIVE_ROOT_MISMATCH', `index.json 不是 100644 blob（${entry.mode} ${entry.type}）`);
+      }
+    } else if (allowedCards.has(name)) {
+      if (entry.mode !== '040000' || entry.type !== 'tree') {
+        return fail('ARCHIVE_ROOT_MISMATCH', `${name} 不是目录树（${entry.mode} ${entry.type}）`);
+      }
+    } else {
+      return fail('ARCHIVE_UNEXPECTED_ROOT_ENTRY', `归档根多出未登记条目：${name}`);
+    }
+  }
+  if (!names.has('index.json')) return fail('ARCHIVE_INDEX_MISSING', `${tip}:index.json 缺失`);
+  for (const card of allowedCards) {
+    if (!names.has(card)) return fail('ARCHIVE_TREE_FAILED', `归档根缺记录目录：${card}`);
+  }
+  return { ok: true };
+}
+
 function verifyIndex(root, tip, manifests) {
+  const rootCheck = verifyRootTree(root, tip, manifests);
+  if (!rootCheck.ok) return rootCheck;
   const expected = canonicalJson(buildIndex(manifests));
-  const shown = git(['show', `${tip}:index.json`], { cwd: root });
+  const shown = gitBuffer(['show', `${tip}:index.json`], { cwd: root });
   if (shown.code !== 0) return fail('ARCHIVE_INDEX_MISSING', `${tip}:index.json 缺失`);
-  if (shown.out !== expected) return fail('ARCHIVE_INDEX_MISMATCH', 'index.json 与各 manifest 的派生结果不一致');
+  if (shown.out.toString('utf8') !== expected) return fail('ARCHIVE_INDEX_MISMATCH', 'index.json 与各 manifest 的派生结果不一致');
   return { ok: true };
 }
 
@@ -229,9 +284,9 @@ export function verifyArchiveTag(root, tag) {
     if (ancestor.code !== 0) {
       return fail('SOURCE_NOT_ANCESTOR', `${entry.sourceCommit.slice(0, 7)} 不是 ${tag} 的祖先（${entry.sourcePath}）`);
     }
-    const original = git(['show', `${entry.sourceCommit}:${entry.sourcePath}`], { cwd: root });
+    const original = gitBuffer(['show', `${entry.sourceCommit}:${entry.sourcePath}`], { cwd: root });
     if (original.code !== 0
-      || Buffer.byteLength(original.out, 'utf8') !== entry.bytes
+      || original.out.length !== entry.bytes
       || sha256(original.out) !== entry.sha256) {
       return fail('ARCHIVE_SOURCE_MISMATCH', `${entry.sourceCommit.slice(0, 7)}:${entry.sourcePath} 与归档 ${entry.path} 不一致`);
     }
@@ -274,11 +329,40 @@ export function verifyAllArchives(root) {
   const state = readArchiveState(root);
   if (!state.ok) return state;
   if (!state.exists) return fail('ARCHIVE_MISSING', `归档分支不存在：${ARCHIVE_BRANCH}`);
+  if (state.manifests.length === 0) return fail('ARCHIVE_EMPTY', '归档分支没有任何记录，不能以空归档判成功');
+  const byVersion = new Map();
+  for (const manifest of state.manifests) {
+    if (byVersion.has(manifest.version)) {
+      return fail('ARCHIVE_VERSION_DUPLICATE', `版本 ${manifest.version} 同时出现在 ${byVersion.get(manifest.version).card} 与 ${manifest.card}`);
+    }
+    byVersion.set(manifest.version, manifest);
+  }
   const indexCheck = verifyIndex(root, state.tip, state.manifests);
   if (!indexCheck.ok) return indexCheck;
+  const tagList = git(['for-each-ref', '--format=%(refname:short)', 'refs/tags'], { cwd: root });
+  if (tagList.code !== 0) return fail('TAG_LIST_FAILED', tagList.err.trim() || '无法列出 tag');
+  const tags = tagList.out
+    .split(/\r?\n/)
+    .map((name) => name.trim())
+    .filter((name) => VERSION_RE.test(name))
+    .sort();
+  for (const tag of tags) {
+    const checked = verifyArchiveTag(root, tag);
+    if (!checked.ok) return checked;
+    const expected = byVersion.get(tag);
+    if (!expected) return fail('ARCHIVE_RECORD_MISSING', `tag ${tag} 没有对应的归档记录`);
+    if (checked.card !== expected.card) {
+      return fail('ARCHIVE_RECORD_CARD_MISMATCH', `tag ${tag} 指向 ${checked.card}，记录却是 ${expected.card}`);
+    }
+  }
+  const tagSet = new Set(tags);
   for (const manifest of state.manifests) {
-    const checked = verifyArchiveTag(root, manifest.version);
-    if (!checked.ok) return { ...checked, card: manifest.card, version: manifest.version };
+    if (!tagSet.has(manifest.version)) {
+      return fail('TAG_MISSING', `${manifest.card} 的归档版本 ${manifest.version} 没有对应 tag`);
+    }
+    if (byVersion.get(manifest.version).card !== manifest.card) {
+      return fail('ARCHIVE_RECORD_CARD_MISMATCH', `${manifest.card} 的版本 ${manifest.version} 归属错误`);
+    }
   }
   return { ok: true, code: 'OK', records: state.manifests.length, branch: ARCHIVE_BRANCH, tip: state.tip };
 }
@@ -294,18 +378,22 @@ export function readArchiveRecord(root, card) {
   if (!valid.ok) return valid;
   const files = [];
   for (const entry of read.manifest.files) {
-    const shown = git(['show', `${tip}:${card}/${entry.path}`], { cwd: root });
+    const shown = gitBuffer(['show', `${tip}:${card}/${entry.path}`], { cwd: root });
     if (shown.code !== 0) return fail('ARCHIVE_FILE_MISSING', `${tip}:${card}/${entry.path} 缺失`);
     files.push({ path: entry.path, content: shown.out });
   }
   return { ok: true, tip, branch: ARCHIVE_BRANCH, manifest: read.manifest, files };
 }
 
-/** 读一条归档的单个文件（原样返回，不额外加换行）。 */
+/** 读一条归档的单个文件（Buffer 原样返回，不额外加换行；manifest.json 也是存档原文）。 */
 export function readArchiveFile(root, card, archivePath) {
   const record = readArchiveRecord(root, card);
   if (!record.ok) return record;
-  if (archivePath === 'manifest.json') return { ok: true, content: canonicalJson(record.manifest) };
+  if (archivePath === 'manifest.json') {
+    const raw = gitBuffer(['show', `${record.tip}:${card}/manifest.json`], { cwd: root });
+    if (raw.code !== 0) return fail('ARCHIVE_FILE_MISSING', `${record.tip}:${card}/manifest.json 缺失`);
+    return { ok: true, content: raw.out };
+  }
   const found = record.files.find((file) => file.path === archivePath);
   if (!found) return fail('ARCHIVE_FILE_NOT_FOUND', `${card} 没有归档文件：${archivePath}`);
   return { ok: true, content: found.content };
@@ -334,6 +422,18 @@ function archiveCheckedOut(root) {
   return list.out.split(/\r?\n/).some((line) => line.trim() === `branch ${ARCHIVE_REF}`);
 }
 
+function tagOwnerCard(root, version) {
+  const exists = git(['rev-parse', '--verify', '--quiet', `refs/tags/${version}`], { cwd: root });
+  if (exists.code !== 0) return { exists: false, card: null };
+  const kind = git(['cat-file', '-t', `refs/tags/${version}`], { cwd: root });
+  if (kind.code !== 0 || kind.out.trim() !== 'tag') return { exists: true, card: null };
+  const annotation = git(['for-each-ref', `refs/tags/${version}`, '--format=%(contents)'], { cwd: root });
+  if (annotation.code !== 0) return { exists: true, card: null };
+  const firstLine = (annotation.out.split(/\r?\n/)[0] ?? '').trim();
+  const card = /R-\d{3}/.exec(firstLine)?.[0] ?? null;
+  return { exists: true, card };
+}
+
 /**
  * 从已提交的源快照生成一条不可变归档，并前移 docs-archive。
  * 可重复 --source；同一归档路径出现不同内容即冲突。写失败不更新 ref。
@@ -357,11 +457,16 @@ export function exportArchive(root, { card, version, sources = [] } = {}) {
     if (listing.code !== 0) return fail('ARCHIVE_SOURCE_UNRESOLVED', `读不到源树 ${sha.slice(0, 7)}：${listing.err.trim()}`);
     for (const sourcePath of listing.parts) {
       const archivePath = archivePathForSource(card, sourcePath);
-      if (!archivePath) continue;
-      const shown = git(['show', `${sha}:${sourcePath}`], { cwd: root });
+      if (!archivePath) {
+        if (sourcePath.startsWith(`docs/reviews/${card}-`) && sourcePath.endsWith('.md')) {
+          return fail('ARCHIVE_SOURCE_NAME_INVALID', `额外审查材料的归档后缀不合法：${sourcePath}`);
+        }
+        continue;
+      }
+      const shown = gitBuffer(['show', `${sha}:${sourcePath}`], { cwd: root });
       if (shown.code !== 0) return fail('ARCHIVE_SOURCE_MISMATCH', `读不到 ${sha.slice(0, 7)}:${sourcePath}`);
       const existing = collected.get(archivePath);
-      if (existing && existing.content !== shown.out) {
+      if (existing && !existing.content.equals(shown.out)) {
         return fail('ARCHIVE_SOURCE_CONFLICT', `${archivePath} 在多个源提交/路径中内容不同`);
       }
       if (!existing) collected.set(archivePath, { path: archivePath, sourceCommit: sha, sourcePath, content: shown.out });
@@ -376,7 +481,7 @@ export function exportArchive(root, { card, version, sources = [] } = {}) {
       path: entry.path,
       sourceCommit: entry.sourceCommit,
       sourcePath: entry.sourcePath,
-      bytes: Buffer.byteLength(entry.content, 'utf8'),
+      bytes: entry.content.length,
       sha256: sha256(entry.content),
     }));
   const manifest = {
@@ -386,6 +491,8 @@ export function exportArchive(root, { card, version, sources = [] } = {}) {
     sourceCommits: [...new Set(files.map((entry) => entry.sourceCommit))].sort(),
     files,
   };
+  const manifestCheck = validateManifest(manifest, card);
+  if (!manifestCheck.ok) return manifestCheck;
   const manifestText = canonicalJson(manifest);
   const oldTip = resolveCommit(root, ARCHIVE_REF);
 
@@ -413,6 +520,13 @@ export function exportArchive(root, { card, version, sources = [] } = {}) {
     const clash = existingRecords.find((entry) => entry.version === version);
     if (clash) return fail('ARCHIVE_VERSION_CONFLICT', `版本 ${version} 已属于 ${clash.card}`);
   }
+  const tagged = tagOwnerCard(root, version);
+  if (tagged.exists && tagged.card !== card) {
+    return fail(
+      'ARCHIVE_VERSION_CONFLICT',
+      `版本 ${version} 已有 tag（归属 ${tagged.card ?? '未识别'}），不能归档为 ${card}`,
+    );
+  }
 
   const nextRecords = [...existingRecords, manifest];
   const indexText = canonicalJson(buildIndex(nextRecords));
@@ -429,7 +543,8 @@ export function exportArchive(root, { card, version, sources = [] } = {}) {
     let r = git(oldTip ? ['read-tree', oldTip] : ['read-tree', '--empty'], { cwd: root, env });
     if (r.code !== 0) return fail('ARCHIVE_TREE_FAILED', r.err.trim() || '临时索引初始化失败');
     for (const entry of blobEntries) {
-      const blob = git(['hash-object', '-w', '--stdin'], { cwd: root, input: Buffer.from(entry.content, 'utf8') });
+      const input = Buffer.isBuffer(entry.content) ? entry.content : Buffer.from(entry.content, 'utf8');
+      const blob = git(['hash-object', '-w', '--stdin'], { cwd: root, input });
       if (blob.code !== 0) return fail('ARCHIVE_WRITE_FAILED', blob.err.trim() || '写 blob 失败');
       const blobSha = blob.out.trim();
       r = git(['update-index', '--add', '--cacheinfo', `100644,${blobSha},${entry.archivePath}`], { cwd: root, env });
