@@ -1,0 +1,460 @@
+// tools/lib/archive.mjs · R-010 归档分支：docs-archive 的只读核对、派生索引与追加写入
+// 约定：归档分支与主分支无共同历史；写操作只用 git 对象/临时索引/update-ref，不切分支、不碰主索引与工作树。
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { absoluteGitDir, git, gitZ, resolveCommit } from './git.mjs';
+
+export const ARCHIVE_REF = 'refs/heads/docs-archive';
+export const ARCHIVE_BRANCH = 'docs-archive';
+export const ARCHIVE_FORMAT = 1;
+
+const CARD_RE = /^R-\d{3}$/;
+const VERSION_RE = /^v(\d+)\.(\d+)\.(\d+)$/;
+const HEX40_RE = /^[0-9a-f]{40}$/;
+const SHA256_RE = /^[0-9a-f]{64}$/;
+
+export function canonicalJson(value) {
+  return `${JSON.stringify(value, null, 2)}\n`;
+}
+
+function sha256(text) {
+  return crypto.createHash('sha256').update(Buffer.from(text, 'utf8')).digest('hex');
+}
+
+export function parseVersion(value) {
+  const m = VERSION_RE.exec(String(value ?? ''));
+  return m ? { major: Number(m[1]), minor: Number(m[2]), patch: Number(m[3]) } : null;
+}
+
+/** v0.10.0 起（含）才要求 tag 注解带 Docs-Commit；旧版本按回填记录核对。 */
+export function requiresDocsCommit(value) {
+  const v = parseVersion(value);
+  return Boolean(v && (v.major > 0 || (v.major === 0 && v.minor >= 10)));
+}
+
+/** 归档内简单文件名 → 原始 docs 路径；不认识返回 null。 */
+export function sourcePathForArchive(card, archivePath) {
+  if (archivePath === 'spec.md') return `docs/specs/${card}.md`;
+  if (archivePath === 'review.md') return `docs/reviews/${card}.md`;
+  if (typeof archivePath !== 'string' || !/^[A-Za-z0-9._-]+$/.test(archivePath) || archivePath.includes('..')) return null;
+  const m = /^review-([A-Za-z0-9._-]+)\.md$/.exec(archivePath);
+  return m ? `docs/reviews/${card}-${m[1]}.md` : null;
+}
+
+function archivePathForSource(card, sourcePath) {
+  if (sourcePath === `docs/specs/${card}.md`) return 'spec.md';
+  if (sourcePath === `docs/reviews/${card}.md`) return 'review.md';
+  const m = new RegExp(`^docs/reviews/${card}-([A-Za-z0-9._-]+)\\.md$`).exec(sourcePath);
+  return m ? `review-${m[1]}.md` : null;
+}
+
+function fail(code, message, extra = {}) {
+  return { ok: false, code, message, ...extra };
+}
+
+function validateManifest(manifest, card) {
+  if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) {
+    return fail('ARCHIVE_MANIFEST_INVALID', 'manifest 不是对象');
+  }
+  if (manifest.format !== ARCHIVE_FORMAT) return fail('ARCHIVE_MANIFEST_INVALID', `manifest.format 不是 ${ARCHIVE_FORMAT}`);
+  if (manifest.card !== card) return fail('ARCHIVE_MANIFEST_INVALID', `manifest.card=${manifest.card} 与 ${card} 不符`);
+  if (!VERSION_RE.test(String(manifest.version ?? ''))) return fail('ARCHIVE_MANIFEST_INVALID', 'manifest.version 不合法');
+  if (!Array.isArray(manifest.files) || manifest.files.length === 0) {
+    return fail('ARCHIVE_MANIFEST_INVALID', 'manifest.files 为空');
+  }
+  const seen = new Set();
+  let last = '';
+  for (const entry of manifest.files) {
+    if (!entry || typeof entry !== 'object') return fail('ARCHIVE_MANIFEST_INVALID', 'files 条目不是对象');
+    const expectedSource = sourcePathForArchive(card, entry.path);
+    if (!expectedSource || entry.sourcePath !== expectedSource) {
+      return fail('ARCHIVE_MANIFEST_INVALID', `文件来源映射不合法：${entry.path} → ${entry.sourcePath}`);
+    }
+    if (seen.has(entry.path)) return fail('ARCHIVE_MANIFEST_INVALID', `重复文件：${entry.path}`);
+    if (last && entry.path < last) return fail('ARCHIVE_MANIFEST_INVALID', 'manifest.files 未按 path 排序');
+    last = entry.path;
+    if (!HEX40_RE.test(String(entry.sourceCommit ?? ''))) {
+      return fail('ARCHIVE_MANIFEST_INVALID', `sourceCommit 不合法：${entry.path}`);
+    }
+    if (!Number.isSafeInteger(entry.bytes) || entry.bytes < 0) {
+      return fail('ARCHIVE_MANIFEST_INVALID', `bytes 不合法：${entry.path}`);
+    }
+    if (!SHA256_RE.test(String(entry.sha256 ?? ''))) {
+      return fail('ARCHIVE_MANIFEST_INVALID', `sha256 不合法：${entry.path}`);
+    }
+    seen.add(entry.path);
+  }
+  if (!seen.has('spec.md') || !seen.has('review.md')) {
+    return fail('ARCHIVE_MANIFEST_INVALID', 'manifest 缺 spec.md 或 review.md');
+  }
+  const commits = [...new Set(manifest.files.map((entry) => entry.sourceCommit))].sort();
+  if (!Array.isArray(manifest.sourceCommits) || manifest.sourceCommits.length !== commits.length
+    || manifest.sourceCommits.some((value, index) => value !== commits[index])) {
+    return fail('ARCHIVE_MANIFEST_INVALID', 'sourceCommits 与文件来源不一致');
+  }
+  return { ok: true };
+}
+
+function indexEntry(manifest) {
+  return {
+    card: manifest.card,
+    version: manifest.version,
+    manifest: `${manifest.card}/manifest.json`,
+    files: manifest.files.length,
+  };
+}
+
+export function buildIndex(manifests) {
+  return {
+    format: ARCHIVE_FORMAT,
+    records: [...manifests]
+      .sort((a, b) => (a.card < b.card ? -1 : a.card > b.card ? 1 : 0))
+      .map(indexEntry),
+  };
+}
+
+function cardDirsAt(root, rev) {
+  const r = gitZ(['ls-tree', '-d', '--name-only', '-z', rev], { cwd: root });
+  if (r.code !== 0) return { ok: false, code: 'ARCHIVE_TREE_FAILED', message: r.err.trim() || `读不到 ${rev} 的树` };
+  return { ok: true, cards: r.parts.filter((name) => CARD_RE.test(name)).sort() };
+}
+
+function readManifestAt(root, rev, card) {
+  const r = git(['show', `${rev}:${card}/manifest.json`], { cwd: root });
+  if (r.code !== 0) return fail('ARCHIVE_RECORD_MISSING', `归档缺 ${card}/manifest.json`);
+  try {
+    return { ok: true, manifest: JSON.parse(r.out), text: r.out };
+  } catch {
+    return fail('ARCHIVE_MANIFEST_INVALID', `${card}/manifest.json 不是合法 JSON`);
+  }
+}
+
+/** 读归档分支 tip 的全部记录；不存在分支时返回空集，存在但损坏时返回失败。 */
+function readArchiveState(root) {
+  const tip = resolveCommit(root, ARCHIVE_REF);
+  if (!tip) return { ok: true, exists: false, tip: null, manifests: [] };
+  const dirs = cardDirsAt(root, tip);
+  if (!dirs.ok) return dirs;
+  const manifests = [];
+  for (const card of dirs.cards) {
+    const read = readManifestAt(root, tip, card);
+    if (!read.ok) return read;
+    const valid = validateManifest(read.manifest, card);
+    if (!valid.ok) return valid;
+    manifests.push(read.manifest);
+  }
+  return { ok: true, exists: true, tip, manifests };
+}
+
+export function listArchive(root) {
+  const state = readArchiveState(root);
+  if (!state.ok) return state;
+  return {
+    ok: true,
+    branch: ARCHIVE_BRANCH,
+    exists: state.exists,
+    tip: state.tip,
+    records: state.manifests,
+  };
+}
+
+function verifyRecordTree(root, rev, card, manifest) {
+  const expected = new Set(['manifest.json', ...manifest.files.map((entry) => entry.path)]);
+  const listing = gitZ(['ls-tree', '-r', '--name-only', '-z', rev, '--', card], { cwd: root });
+  if (listing.code !== 0) return fail('ARCHIVE_TREE_FAILED', listing.err.trim() || `读不到 ${rev}:${card}`);
+  const prefix = `${card}/`;
+  const actual = new Set();
+  for (const full of listing.parts) {
+    if (!full.startsWith(prefix)) continue;
+    const rel = full.slice(prefix.length);
+    actual.add(rel);
+    if (!expected.has(rel)) return fail('ARCHIVE_UNEXPECTED_FILE', `${rev}:${full} 不在 manifest 中`);
+  }
+  for (const entry of manifest.files) {
+    const shown = git(['show', `${rev}:${card}/${entry.path}`], { cwd: root });
+    if (shown.code !== 0) return fail('ARCHIVE_FILE_MISSING', `${rev}:${card}/${entry.path} 缺失`);
+    const bytes = Buffer.byteLength(shown.out, 'utf8');
+    if (bytes !== entry.bytes || sha256(shown.out) !== entry.sha256) {
+      return fail('ARCHIVE_FILE_MISMATCH', `${rev}:${card}/${entry.path} 与 manifest 不符`);
+    }
+  }
+  return { ok: true };
+}
+
+function verifyIndex(root, tip, manifests) {
+  const expected = canonicalJson(buildIndex(manifests));
+  const shown = git(['show', `${tip}:index.json`], { cwd: root });
+  if (shown.code !== 0) return fail('ARCHIVE_INDEX_MISSING', `${tip}:index.json 缺失`);
+  if (shown.out !== expected) return fail('ARCHIVE_INDEX_MISMATCH', 'index.json 与各 manifest 的派生结果不一致');
+  return { ok: true };
+}
+
+/** 核对一个 tag 对应的归档记录：文件、index、源快照，以及新版本必需的 Docs-Commit。 */
+export function verifyArchiveTag(root, tag) {
+  const kind = git(['cat-file', '-t', `refs/tags/${tag}`], { cwd: root });
+  if (kind.code !== 0) return fail('TAG_MISSING', `tag 不存在：${tag}`);
+  if (kind.out.trim() !== 'tag') return fail('TAG_NOT_ANNOTATED', `tag 不是注解 tag：${tag}`);
+  const releaseCommit = resolveCommit(root, tag);
+  if (!releaseCommit) return fail('TAG_UNRESOLVED', `tag 不能解析为提交：${tag}`);
+  const annotation = git(['for-each-ref', `refs/tags/${tag}`, '--format=%(contents)'], { cwd: root });
+  if (annotation.code !== 0) return fail('TAG_ANNOTATION_UNREADABLE', `读不到 ${tag} 注解`);
+  const text = annotation.out;
+  const firstLine = (text.split(/\r?\n/)[0] ?? '').trim();
+  const cardMatch = /R-\d{3}/.exec(firstLine);
+  if (!cardMatch) return fail('TAG_CARD_MISSING', `tag 注解首行缺 R-xxx：${tag}`);
+  const card = cardMatch[0];
+
+  const state = readArchiveState(root);
+  if (!state.ok) return state;
+  if (!state.exists) return fail('ARCHIVE_MISSING', `归档分支不存在：${ARCHIVE_BRANCH}`);
+  const manifestRead = readManifestAt(root, state.tip, card);
+  if (!manifestRead.ok) return manifestRead;
+  const manifest = manifestRead.manifest;
+  const valid = validateManifest(manifest, card);
+  if (!valid.ok) return valid;
+  if (manifest.version !== tag) {
+    return fail('ARCHIVE_VERSION_MISMATCH', `manifest.version=${manifest.version} 与 tag ${tag} 不符`);
+  }
+  const indexCheck = verifyIndex(root, state.tip, state.manifests);
+  if (!indexCheck.ok) return indexCheck;
+  const recordCheck = verifyRecordTree(root, state.tip, card, manifest);
+  if (!recordCheck.ok) return recordCheck;
+
+  for (const entry of manifest.files) {
+    if (!resolveCommit(root, entry.sourceCommit)) {
+      return fail('ARCHIVE_SOURCE_MISMATCH', `源提交不可解析：${entry.sourceCommit}`);
+    }
+    const ancestor = git(['merge-base', '--is-ancestor', entry.sourceCommit, tag], { cwd: root });
+    if (ancestor.code !== 0) {
+      return fail('SOURCE_NOT_ANCESTOR', `${entry.sourceCommit.slice(0, 7)} 不是 ${tag} 的祖先（${entry.sourcePath}）`);
+    }
+    const original = git(['show', `${entry.sourceCommit}:${entry.sourcePath}`], { cwd: root });
+    if (original.code !== 0
+      || Buffer.byteLength(original.out, 'utf8') !== entry.bytes
+      || sha256(original.out) !== entry.sha256) {
+      return fail('ARCHIVE_SOURCE_MISMATCH', `${entry.sourceCommit.slice(0, 7)}:${entry.sourcePath} 与归档 ${entry.path} 不一致`);
+    }
+  }
+
+  const docsLines = [...text.matchAll(/^Docs-Commit:\s*(.+?)\s*$/gm)].map((m) => m[1]);
+  if (docsLines.length > 1) return fail('DOCS_COMMIT_INVALID', 'tag 注解有多个 Docs-Commit');
+  const docsCommit = docsLines[0] ?? null;
+  if (docsCommit === null) {
+    if (requiresDocsCommit(tag)) return fail('DOCS_COMMIT_MISSING', `${tag} 的 tag 注解缺 Docs-Commit`);
+  } else {
+    if (!HEX40_RE.test(docsCommit)) return fail('DOCS_COMMIT_INVALID', 'Docs-Commit 不是 40 位小写十六进制提交');
+    if (!resolveCommit(root, docsCommit)) return fail('DOCS_COMMIT_UNRESOLVED', `Docs-Commit 不可解析：${docsCommit}`);
+    const ancestor = git(['merge-base', '--is-ancestor', docsCommit, state.tip], { cwd: root });
+    if (ancestor.code !== 0) {
+      return fail('DOCS_COMMIT_NOT_ARCHIVED', `Docs-Commit ${docsCommit.slice(0, 7)} 不在 ${ARCHIVE_BRANCH} 历史中`);
+    }
+    const recorded = git(['show', `${docsCommit}:${card}/manifest.json`], { cwd: root });
+    if (recorded.code !== 0) return fail('DOCS_COMMIT_RECORD_MISSING', `Docs-Commit ${docsCommit.slice(0, 7)} 缺 ${card}/manifest.json`);
+    if (recorded.out !== manifestRead.text) return fail('DOCS_COMMIT_RECORD_MISMATCH', `Docs-Commit 的 ${card} manifest 与当前记录不一致`);
+    const pinned = verifyRecordTree(root, docsCommit, card, manifest);
+    if (!pinned.ok) return pinned;
+  }
+
+  return {
+    ok: true,
+    code: 'OK',
+    card,
+    version: tag,
+    docsCommit: docsCommit ?? null,
+    backfilled: docsCommit === null,
+    branch: ARCHIVE_BRANCH,
+    tip: state.tip,
+    files: manifest.files.length,
+  };
+}
+
+/** 全量核对：索引一致，且每条归档都能按 manifest.version 对应到真实 tag。 */
+export function verifyAllArchives(root) {
+  const state = readArchiveState(root);
+  if (!state.ok) return state;
+  if (!state.exists) return fail('ARCHIVE_MISSING', `归档分支不存在：${ARCHIVE_BRANCH}`);
+  const indexCheck = verifyIndex(root, state.tip, state.manifests);
+  if (!indexCheck.ok) return indexCheck;
+  for (const manifest of state.manifests) {
+    const checked = verifyArchiveTag(root, manifest.version);
+    if (!checked.ok) return { ...checked, card: manifest.card, version: manifest.version };
+  }
+  return { ok: true, code: 'OK', records: state.manifests.length, branch: ARCHIVE_BRANCH, tip: state.tip };
+}
+
+/** 读取一条归档及全部文件内容，供 show 使用。 */
+export function readArchiveRecord(root, card) {
+  if (!CARD_RE.test(card)) return fail('CARD_INVALID', `需求号不合法：${card}`);
+  const tip = resolveCommit(root, ARCHIVE_REF);
+  if (!tip) return fail('ARCHIVE_MISSING', `归档分支不存在：${ARCHIVE_BRANCH}`);
+  const read = readManifestAt(root, tip, card);
+  if (!read.ok) return read;
+  const valid = validateManifest(read.manifest, card);
+  if (!valid.ok) return valid;
+  const files = [];
+  for (const entry of read.manifest.files) {
+    const shown = git(['show', `${tip}:${card}/${entry.path}`], { cwd: root });
+    if (shown.code !== 0) return fail('ARCHIVE_FILE_MISSING', `${tip}:${card}/${entry.path} 缺失`);
+    files.push({ path: entry.path, content: shown.out });
+  }
+  return { ok: true, tip, branch: ARCHIVE_BRANCH, manifest: read.manifest, files };
+}
+
+/** 读一条归档的单个文件（原样返回，不额外加换行）。 */
+export function readArchiveFile(root, card, archivePath) {
+  const record = readArchiveRecord(root, card);
+  if (!record.ok) return record;
+  if (archivePath === 'manifest.json') return { ok: true, content: canonicalJson(record.manifest) };
+  const found = record.files.find((file) => file.path === archivePath);
+  if (!found) return fail('ARCHIVE_FILE_NOT_FOUND', `${card} 没有归档文件：${archivePath}`);
+  return { ok: true, content: found.content };
+}
+
+/** flow 定位用：仅有当归档版本等于已交付版本时返回定位，不参与阶段判定。 */
+export function findArchiveLocator(root, card, version) {
+  const tip = resolveCommit(root, ARCHIVE_REF);
+  if (!tip) return null;
+  const read = readManifestAt(root, tip, card);
+  if (!read.ok || !validateManifest(read.manifest, card).ok) return null;
+  if (version && read.manifest.version !== version) return null;
+  return { ref: ARCHIVE_BRANCH, path: card, docsCommit: tip, version: read.manifest.version };
+}
+
+function archiveCheckedOut(root) {
+  const head = git(['symbolic-ref', '-q', 'HEAD'], { cwd: root });
+  if (head.code === 0 && head.out.trim() === ARCHIVE_REF) return true;
+  const list = git(['worktree', 'list', '--porcelain'], { cwd: root });
+  if (list.code !== 0) return false;
+  return list.out.split(/\r?\n/).some((line) => line.trim() === `branch ${ARCHIVE_REF}`);
+}
+
+/**
+ * 从已提交的源快照生成一条不可变归档，并前移 docs-archive。
+ * 可重复 --source；同一归档路径出现不同内容即冲突。写失败不更新 ref。
+ */
+export function exportArchive(root, { card, version, sources = [] } = {}) {
+  if (!CARD_RE.test(String(card ?? ''))) return fail('CARD_INVALID', `需求号应形如 R-001：${card}`);
+  if (!VERSION_RE.test(String(version ?? ''))) return fail('VERSION_INVALID', `版本号应形如 v0.10.0：${version}`);
+  if (!Array.isArray(sources) || sources.length === 0) return fail('SOURCE_REQUIRED', '至少给一个 --source 提交');
+  if (archiveCheckedOut(root)) return fail('ARCHIVE_CHECKED_OUT', `${ARCHIVE_BRANCH} 正被工作树检出，拒绝更新归档 ref`);
+
+  const resolved = [];
+  for (const source of sources) {
+    const sha = resolveCommit(root, source);
+    if (!sha) return fail('ARCHIVE_SOURCE_UNRESOLVED', `源提交不可解析：${source}`);
+    if (!resolved.includes(sha)) resolved.push(sha);
+  }
+
+  const collected = new Map();
+  for (const sha of resolved) {
+    const listing = gitZ(['ls-tree', '-r', '--name-only', '-z', sha, '--', 'docs/specs', 'docs/reviews'], { cwd: root });
+    if (listing.code !== 0) return fail('ARCHIVE_SOURCE_UNRESOLVED', `读不到源树 ${sha.slice(0, 7)}：${listing.err.trim()}`);
+    for (const sourcePath of listing.parts) {
+      const archivePath = archivePathForSource(card, sourcePath);
+      if (!archivePath) continue;
+      const shown = git(['show', `${sha}:${sourcePath}`], { cwd: root });
+      if (shown.code !== 0) return fail('ARCHIVE_SOURCE_MISMATCH', `读不到 ${sha.slice(0, 7)}:${sourcePath}`);
+      const existing = collected.get(archivePath);
+      if (existing && existing.content !== shown.out) {
+        return fail('ARCHIVE_SOURCE_CONFLICT', `${archivePath} 在多个源提交/路径中内容不同`);
+      }
+      if (!existing) collected.set(archivePath, { path: archivePath, sourceCommit: sha, sourcePath, content: shown.out });
+    }
+  }
+  const missing = ['spec.md', 'review.md'].filter((name) => !collected.has(name));
+  if (missing.length > 0) return fail('ARCHIVE_SOURCE_INCOMPLETE', `源提交缺定稿文件：${missing.join('、')}`);
+
+  const files = [...collected.values()]
+    .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+    .map((entry) => ({
+      path: entry.path,
+      sourceCommit: entry.sourceCommit,
+      sourcePath: entry.sourcePath,
+      bytes: Buffer.byteLength(entry.content, 'utf8'),
+      sha256: sha256(entry.content),
+    }));
+  const manifest = {
+    format: ARCHIVE_FORMAT,
+    card,
+    version,
+    sourceCommits: [...new Set(files.map((entry) => entry.sourceCommit))].sort(),
+    files,
+  };
+  const manifestText = canonicalJson(manifest);
+  const oldTip = resolveCommit(root, ARCHIVE_REF);
+
+  let existingRecords = [];
+  if (oldTip) {
+    const state = readArchiveState(root);
+    if (!state.ok) return state;
+    existingRecords = state.manifests;
+    const existing = existingRecords.find((entry) => entry.card === card);
+    if (existing) {
+      const existingText = canonicalJson(existing);
+      if (existingText === manifestText) {
+        return {
+          ok: true,
+          code: 'NOOP',
+          card,
+          version,
+          docsCommit: oldTip,
+          branch: ARCHIVE_BRANCH,
+          manifest,
+        };
+      }
+      return fail('ARCHIVE_CONFLICT', `${card} 已归档且内容不同；归档只追加，不改写既有条目`);
+    }
+    const clash = existingRecords.find((entry) => entry.version === version);
+    if (clash) return fail('ARCHIVE_VERSION_CONFLICT', `版本 ${version} 已属于 ${clash.card}`);
+  }
+
+  const nextRecords = [...existingRecords, manifest];
+  const indexText = canonicalJson(buildIndex(nextRecords));
+  const gitDir = absoluteGitDir(root);
+  if (!gitDir) return fail('GIT_DIR_UNREADABLE', '读不到 git 目录');
+  const tempIndex = path.join(gitDir, `archive-index-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}.tmp`);
+  const env = { GIT_INDEX_FILE: tempIndex };
+  const blobEntries = [
+    ...files.map((entry) => ({ archivePath: `${card}/${entry.path}`, content: collected.get(entry.path).content })),
+    { archivePath: `${card}/manifest.json`, content: manifestText },
+    { archivePath: 'index.json', content: indexText },
+  ];
+  try {
+    let r = git(oldTip ? ['read-tree', oldTip] : ['read-tree', '--empty'], { cwd: root, env });
+    if (r.code !== 0) return fail('ARCHIVE_TREE_FAILED', r.err.trim() || '临时索引初始化失败');
+    for (const entry of blobEntries) {
+      const blob = git(['hash-object', '-w', '--stdin'], { cwd: root, input: Buffer.from(entry.content, 'utf8') });
+      if (blob.code !== 0) return fail('ARCHIVE_WRITE_FAILED', blob.err.trim() || '写 blob 失败');
+      const blobSha = blob.out.trim();
+      r = git(['update-index', '--add', '--cacheinfo', `100644,${blobSha},${entry.archivePath}`], { cwd: root, env });
+      if (r.code !== 0) return fail('ARCHIVE_WRITE_FAILED', r.err.trim() || `临时索引写 ${entry.archivePath} 失败`);
+    }
+    const tree = git(['write-tree'], { cwd: root, env });
+    if (tree.code !== 0) return fail('ARCHIVE_WRITE_FAILED', tree.err.trim() || 'write-tree 失败');
+    const args = ['commit-tree', tree.out.trim()];
+    if (oldTip) args.push('-p', oldTip);
+    args.push('-m', `archive(${card}): ${version}`);
+    const commit = git(args, { cwd: root });
+    if (commit.code !== 0) return fail('ARCHIVE_COMMIT_FAILED', commit.err.trim() || 'commit-tree 失败');
+    const docsCommit = commit.out.trim();
+    const expectedOld = oldTip ?? '0'.repeat(40);
+    const updated = git(['update-ref', ARCHIVE_REF, docsCommit, expectedOld], { cwd: root });
+    if (updated.code !== 0) {
+      return fail('ARCHIVE_REF_UPDATE_FAILED', updated.err.trim() || `${ARCHIVE_REF} 更新失败（可能被并发改动）`);
+    }
+    return {
+      ok: true,
+      code: 'CREATED',
+      card,
+      version,
+      docsCommit,
+      branch: ARCHIVE_BRANCH,
+      parent: oldTip,
+      manifest,
+    };
+  } finally {
+    fs.rmSync(tempIndex, { force: true });
+    fs.rmSync(`${tempIndex}.lock`, { force: true });
+  }
+}
