@@ -1,7 +1,9 @@
 // tools/lib/release.mjs · 发布证据链：只读核对 tag 的发布事实
 // 规范见 docs/specs/R-004.md。所有判定只读 git 对象；不写盘、不建 worktree。
 import fs from 'node:fs';
+import path from 'node:path';
 import { git, gitZ, resolveCommit } from './git.mjs';
+import { requiresDocsCommit, verifyArchiveTag } from './archive.mjs';
 
 const INTEGRATION_FILES = new Set(['CHANGELOG.md', 'STATE.md', 'README.md', 'IDEAS.md']);
 
@@ -56,6 +58,27 @@ function checkTag(root, tag) {
     releaseCommit,
     card: cardMatch[0],
   };
+}
+
+/** 归档要求只在仓库已有归档工具且版本 >= v0.10.0 时启用；旧 tag 与旧夹具不触发。 */
+export function archiveRequiredForTag(root, tag) {
+  return requiresDocsCommit(tag) && fs.existsSync(path.join(root, 'tools', 'archive.mjs'));
+}
+
+function docsCommitInTag(root, tag) {
+  const annotation = git(['for-each-ref', `refs/tags/${tag}`, '--format=%(contents)'], { cwd: root });
+  if (annotation.code !== 0) return null;
+  const m = /^Docs-Commit:\s*(\S+)\s*$/m.exec(annotation.out);
+  return m ? m[1] : null;
+}
+
+function checkArchive(root, tag) {
+  const r = verifyArchiveTag(root, tag);
+  if (!r.ok) return fail('archive', `${r.code}：${r.message}`);
+  return pass(
+    'archive',
+    `${r.card} ${r.version}；Docs-Commit ${r.docsCommit.slice(0, 7)}；${r.files} 文件`,
+  );
 }
 
 function checkProcess(root, tag) {
@@ -122,7 +145,7 @@ function checkState(root, tag) {
   return pass('state', `下一步 ${next}；版本/锚点 ${version}`);
 }
 
-function checkBundle(root, tag, bundle) {
+function checkBundle(root, tag, bundle, requireArchive = false) {
   if (!bundle) return skip('bundle', '未给 --bundle');
   if (!fs.existsSync(bundle)) return fail('bundle', `文件不存在：${bundle}`);
 
@@ -136,6 +159,21 @@ function checkBundle(root, tag, bundle) {
     .map((line) => line.trim().split(/\s+/).pop())
     .filter(Boolean);
   if (!refs.includes(`refs/tags/${tag}`)) return fail('bundle', `不含 refs/tags/${tag}`);
+  if (requireArchive) {
+    const entries = heads.out
+      .split(/\r?\n/)
+      .map((line) => line.trim().split(/\s+/))
+      .filter((cols) => cols.length >= 2);
+    const archiveHead = entries.find((cols) => cols.slice(1).join(' ') === 'refs/heads/docs-archive')?.[0];
+    if (!archiveHead) return fail('bundle', '不含 refs/heads/docs-archive');
+    const docsCommit = docsCommitInTag(root, tag);
+    if (!docsCommit) return fail('bundle', 'tag 注解缺 Docs-Commit，无法核对归档备份');
+    const ancestor = git(['merge-base', '--is-ancestor', docsCommit, archiveHead], { cwd: root });
+    if (ancestor.code !== 0) {
+      return fail('bundle', `docs-archive 头 ${archiveHead.slice(0, 7)} 不包含 Docs-Commit ${docsCommit.slice(0, 7)}`);
+    }
+    return pass('bundle', `verify ok；refs/tags/${tag}；docs-archive ${archiveHead.slice(0, 7)}`);
+  }
 
   return pass('bundle', `verify ok；refs/tags/${tag}`);
 }
@@ -150,15 +188,18 @@ export function checkRelease(root, { tag, reviewedHead, bundle = null }) {
   const checks = [];
   const { releaseCommit, card, ...tagCheck } = tagResult;
   checks.push(tagCheck);
+  const requireArchive = archiveRequiredForTag(root, tag);
 
   if (tagResult.state === 'pass') {
     checks.push(checkProcess(root, tag));
     checks.push(checkChangelog(root, tag));
     checks.push(checkReviewHead(root, tag, reviewedHead));
+    if (requireArchive) checks.push(checkArchive(root, tag));
     checks.push(checkState(root, tag));
-    checks.push(checkBundle(root, tag, bundle));
+    checks.push(checkBundle(root, tag, bundle, requireArchive));
   } else {
-    for (const key of ['process', 'changelog', 'review-head', 'state', 'bundle']) {
+    const keys = ['process', 'changelog', 'review-head', ...(requireArchive ? ['archive'] : []), 'state', 'bundle'];
+    for (const key of keys) {
       checks.push(skip(key, 'tag 不可用'));
     }
   }

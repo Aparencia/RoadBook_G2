@@ -318,7 +318,12 @@ export function findArchiveLocator(root, card, version) {
   const read = readManifestAt(root, tip, card);
   if (!read.ok || !validateManifest(read.manifest, card).ok) return null;
   if (version && read.manifest.version !== version) return null;
-  return { ref: ARCHIVE_BRANCH, path: card, docsCommit: tip, version: read.manifest.version };
+  const added = git(
+    ['log', '--format=%H', '--diff-filter=A', ARCHIVE_REF, '--', `${card}/manifest.json`],
+    { cwd: root },
+  );
+  const recordCommit = added.code === 0 ? (added.out.split(/\r?\n/).find(Boolean) ?? tip) : tip;
+  return { ref: ARCHIVE_BRANCH, path: card, docsCommit: recordCommit, version: read.manifest.version };
 }
 
 function archiveCheckedOut(root) {

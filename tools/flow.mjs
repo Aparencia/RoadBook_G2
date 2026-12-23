@@ -44,6 +44,11 @@ function flowLines(payload) {
   lines.push(`已有：${payload.have.length ? payload.have.join('；') : '无'}`);
   lines.push(`缺失：${payload.missing.length ? payload.missing.join('；') : '无'}`);
   lines.push(`下一步：${payload.next}`);
+  if (payload.archive) {
+    lines.push(`归档：${payload.archive.ref}@${payload.archive.docsCommit.slice(0, 12)} · ${payload.archive.path} · ${payload.archive.version} → node tools/archive.mjs show --card ${payload.card}`);
+  } else if (payload.stage === '已交付') {
+    lines.push('归档：未找到对应版本的档案（仅提示，不影响阶段）');
+  }
   const phaseNames = payload.diagrams.map((entry) => entry.name).join('、');
   const hint = STAGE_HINTS[payload.stage].replace(/。$/, '');
   lines.push(

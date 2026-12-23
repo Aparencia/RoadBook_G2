@@ -5,6 +5,7 @@ import path from 'node:path';
 import { git } from './git.mjs';
 import { findVersion, readRepo } from './trace.mjs';
 import { PHASES, phasesForStage } from './diagrams.mjs';
+import { findArchiveLocator } from './archive.mjs';
 
 export const CARD_RE = /^R-\d+$/;
 
@@ -395,6 +396,7 @@ export function buildFlow(root, card) {
     .filter((entry) => entry.stage && (allowed === null || allowed.includes(entry.stage)))
     .map((entry) => ({ id: entry.id, title: entry.title, path: entry.path, stage: entry.stage }));
   const diagrams = phasesForStage(stage) ?? [];
+  const archive = release.delivered && release.tag ? findArchiveLocator(root, card, release.tag) : null;
 
-  return { ok: true, card, stage, have, missing, next, cards: applicable, diagrams };
+  return { ok: true, card, stage, have, missing, next, cards: applicable, diagrams, archive };
 }
