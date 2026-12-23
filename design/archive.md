@@ -113,7 +113,7 @@ sequenceDiagram
 | tag 版本与记录版本不符 | 1 | `ARCHIVE_VERSION_MISMATCH` |
 | 旧 tag | — | 不触发 `archive` 检查，旧发布证据规则原样 |
 
-所有业务失败统一返回 `{ok:false,code,message}`（JSON 模式 stdout 一行；否则 stderr `[红] CODE：message`），退出 1；用法/环境退出 2。新增测试不改既有 132 条；`archive.test.mjs` 20 条覆盖归档核心与审查回归（M1–M4、S1–S3），`archive-integration.test.mjs` 6 条覆盖发布/bundle/flow 接入与 M5 thin bundle 回归；旧 `release.test.mjs`、`flow.test.mjs` 保持原断言。测试夹具用隔离的全局/系统 git 配置与局部 `gpgsign=false`，不依赖宿主签名设置。
+所有业务失败统一返回 `{ok:false,code,message}`（JSON 模式 stdout 一行；否则 stderr `[红] CODE：message`），退出 1；用法/环境退出 2。新增测试不改既有 132 条；`archive.test.mjs` 20 条覆盖归档核心与审查回归（M1–M4、S1–S3），`archive-integration.test.mjs` 7 条覆盖发布/bundle/flow 接入、M5 thin bundle 与系统临时目录不可用的受控失败回归；旧 `release.test.mjs`、`flow.test.mjs` 保持原断言。测试夹具用隔离的全局/系统 git 配置与局部 `gpgsign=false`，不依赖宿主签名设置。
 
 ## 7. 刻意没做的
 

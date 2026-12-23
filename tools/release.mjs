@@ -15,7 +15,8 @@ const USAGE = `用法：
   --cwd           仓库内任意目录（默认当前目录）
   --json          机器输出一行 JSON
 
-只读：不写盘、不建 worktree、不联网。退出码：0 事实齐全；1 有红；2 环境或用法。`;
+只读：不写真实仓库、不建 worktree、不联网；--bundle 校验仅在系统临时目录建隔离 bare 库并于结束时清理。
+退出码：0 事实齐全；1 有红；2 环境或用法。`;
 
 class UsageError extends Error {}
 

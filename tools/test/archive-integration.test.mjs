@@ -334,3 +334,32 @@ test('审查回归 M5：带 prerequisite 的 thin bundle 不能借外层对象�
     /隔离 verify 失败/,
   );
 });
+
+test('审查回归 R2-S1：系统临时目录不可用时 bundle 校验受控失败，不抛 ENOENT/退出 2', () => {
+  const { repo, reviewHead, bundlePath } = releaseRepo({ bundle: true });
+  const missingTemp = path.join(os.tmpdir(), `rb-missing-temp-${process.pid}-${Date.now()}`);
+  const result = spawnSync(
+    process.execPath,
+    [
+      RELEASE,
+      'check',
+      '--tag',
+      'v0.10.0',
+      '--reviewed-head',
+      reviewHead,
+      '--bundle',
+      bundlePath,
+      '--cwd',
+      repo,
+      '--json',
+    ],
+    { encoding: 'utf8', env: { ...process.env, TEMP: missingTemp, TMP: missingTemp } },
+  );
+  assert.equal(result.status, 1, result.stderr || result.stdout);
+  const data = JSON.parse(result.stdout.trim());
+  assert.equal(data.ok, false);
+  const bundle = data.checks.find((check) => check.key === 'bundle');
+  assert.equal(bundle.state, 'fail');
+  assert.match(bundle.detail, /无法创建临时隔离目录/);
+  assert.equal(data.checks.find((check) => check.key === 'archive').state, 'pass');
+});

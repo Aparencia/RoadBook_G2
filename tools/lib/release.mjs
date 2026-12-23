@@ -1,5 +1,5 @@
 // tools/lib/release.mjs · 发布证据链：只读核对 tag 的发布事实
-// 规范见 docs/specs/R-004.md。所有判定只读 git 对象；不写盘、不建 worktree。
+// 规范见 docs/specs/R-004.md。不写真实仓库、不建 worktree；带 --bundle 时只在系统临时目录建隔离 bare 库，finally 清理。
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -150,7 +150,12 @@ function checkBundle(root, tag, bundle, requireArchive = false) {
   if (!bundle) return skip('bundle', '未给 --bundle');
   if (!fs.existsSync(bundle)) return fail('bundle', `文件不存在：${bundle}`);
 
-  const isolated = fs.mkdtempSync(path.join(os.tmpdir(), 'rb-bundle-check-'));
+  let isolated;
+  try {
+    isolated = fs.mkdtempSync(path.join(os.tmpdir(), 'rb-bundle-check-'));
+  } catch (err) {
+    return fail('bundle', `无法创建临时隔离目录：${err.code ?? err.message}`);
+  }
   try {
     const bare = path.join(isolated, 'repo.git');
     const init = git(['init', '--bare', '-q', bare], { cwd: isolated });

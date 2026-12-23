@@ -30,7 +30,7 @@ node tools/receipt.mjs commit --expect-tree <stage 输出的树> --card R-001 --
 node tools/receipt.mjs show --rev HEAD
 ```
 
-自检：`node --test tools/test/`（158 条，含负控）。
+自检：`node --test tools/test/`（159 条，含负控）。
 
 ## 归档分支与可追溯发布（R-010）
 
@@ -120,7 +120,7 @@ node tools/release.mjs check --tag v0.3.0 --reviewed-head bb2c6c0
 node tools/release.mjs check --tag v0.3.0 --reviewed-head bb2c6c0 --bundle .git/backups/roadbook-2g-v0.3.0.bundle
 ```
 
-它只证明这些事实齐全，不证明发布获批；不写盘、不改 `gate`。
+它只证明这些事实齐全，不证明发布获批；不写真实仓库、不改 `gate`。带 `--bundle` 时只在系统临时目录创建隔离 bare 库做 `verify`/`unbundle` 并清理；临时目录不可用时该项给受控失败，不伪造通过。
 
 ## 七段循环
 
