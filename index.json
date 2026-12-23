@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "records": [
+    {
+      "card": "R-001",
+      "version": "v0.1.0",
+      "manifest": "R-001/manifest.json",
+      "files": 2
+    }
+  ]
+}
