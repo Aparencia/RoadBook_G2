@@ -10,8 +10,8 @@
 
 ## 裁决区（人）
 
-- 当前需求：无（R-009 已发布）
-- 下一步：待意图（先在非 RoadBook 的普通 git 项目用 R-009 插件做真实竖切；之后用 R-008 澄清图侧栏只读预览或审查自动闭环）
+- 当前需求：R-010（归档分支与可追溯发布）
+- 下一步：R-010 建设（归档分支与可追溯发布；按批准方案执行，计时与 DSH 原生接入不在本版）
 - 版本：v0.9.0（2026-12-21 发布，tag 指向 06b41f6）
 - 锚点：v0.9.0（2026-12-21 发布，tag 指向 06b41f6）
 
@@ -32,6 +32,7 @@
   7. R-009 审查残余（非阻断，已入 IDEAS，用户放行发布时接受）：R3-S1 ASCII 边界负控被句内抑制词掩盖，后续补隔离测试（生产代码当前正确）；R3-S2 裸词 `feature`/屈折启发式对多义普通英语句（featured film、tested recipe 等）误报，后续收窄或记录限制。均留池，不阻塞 v0.9.0。
   8. 发布后证据（R-009.12）：干净 worktree 取自 tag `v0.9.0`（HEAD 06b41f6），gate 退出 0（tests 132/132、receipts 96/96，耗时 363.3s）；发布头 `06b41f6` 在 main 复跑同样 132/132、96/96（耗时 347.7s）；回滚演练 `git revert --no-commit v0.8.0..v0.9.0` exit 0，31 个文件，索引树 `cfd4bd98` 等于 `v0.8.0` 树，重置后干净；bundle `.git/backups/roadbook-2g-v0.9.0.bundle`（verify 通过、完整历史，含 12 refs：2 分支 + 9 个 tag + HEAD，本地非异地）；release check 六项全绿（tag/process/changelog/review-head/state/bundle，审查头守卫基线 c61a703..v0.9.0：0 code paths）；`flow --card R-009` 判「已交付」、missing 为空；真机插件三行最终 enabled:true、fiberPhase:active。
 - 最近完成：
+  - 2026-12-23 · R-010.2：用户「可以 按照推荐」批准 R-010 推荐方案（归档只收定稿过程文档并独立分支、回填 R-001–R-009、计时排 v0.11.0）；需求单转 approved，裁决区落 R-010，进入建设。
   - 2026-12-21 · R-009.12：发布后证据（干净副本 gate 132/132、96/96；发布头复跑 132/132、96/96；回滚演练 31 文件且树等于 v0.8.0；bundle verify 12 refs；release check 六项全绿；flow R-009 已交付）；版本/锚点按用户「接受两项残余，放行发布 v0.9.0」放行落笔。
   - 2026-12-21 · R-009.11：发布整合 v0.9.0——CHANGELOG 第九圈、README 状态/用法、IDEAS 插件化 done + 两项残余入池、STATE 收尾；按清点删除 `docs/specs/R-009.md` 与 `docs/reviews/R-009.md`；注解 tag `v0.9.0` 指向发布提交 `06b41f6`（发布后证据见 R-009.12）。
   - 2026-12-21 · R-009.10：独立审查定稿入库（`cbd92be`，`reviewer-r009` 三轮最终通过 must-fix 0 / should 2 / nit 0；首轮 5M+2S 与二轮 1M+1S 全销项；用户接受两项非阻断残余）；预提交 gate 132/132、94/94。
