@@ -1,0 +1,3 @@
+{"type":"phase_start","id":"t-my15axyx-1f7bea3b","card":"R-011","phase":"build","at":"2026-12-24T05:53:04.376Z"}
+{"type":"interval","id":"t-my15l43f-12a2411d","card":"R-011","phase":"build","kind":"tool_gate","start":"2026-12-24T05:53:07.853Z","end":"2026-12-24T06:00:58.874Z","source":"timing:exec","label":"gate","exitCode":0}
+{"type":"phase_end","id":"t-my15l6ws-3dd340f4","card":"R-011","phase":"build","at":"2026-12-24T06:01:02.522Z","closes":"t-my15axyx-1f7bea3b"}
