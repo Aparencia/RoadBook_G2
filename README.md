@@ -1,6 +1,6 @@
 # RoadBook 2G
 
-**状态**：**v0.10.0（2026-12-24）已发布**；R-011 分段计时账本已实现，待审查与发布 v0.11.0。R-010 归档分支与可追溯发布：定稿过程文档写入独立 `docs-archive` 分支，R-001–R-010 共 10 条，`v0.10.0` 起注解 tag 带 `Docs-Commit`；R-011 新增 `docs/timing/ledger.jsonl` 与 `tools/timing.mjs`，只记真实来源时间，缺来源为未知，不接 DSH、不改 `gate`/流程卡/归档格式。原 132 条 + R-010 27 条 + R-011 8 条，共 167 条测试。`node tools/gate.mjs` 是"完成"的唯一入口。版本与回滚见 [CHANGELOG.md](<CHANGELOG.md>)。
+**状态**：**v0.10.0（2026-12-24）已发布**；R-011 分段计时账本已实现，独立审查首轮 findings 已修复，待复审与发布 v0.11.0。R-010 归档分支与可追溯发布：定稿过程文档写入独立 `docs-archive` 分支，R-001–R-010 共 10 条，`v0.10.0` 起注解 tag 带 `Docs-Commit`；R-011 新增 `docs/timing/ledger.jsonl` 与 `tools/timing.mjs`，只记真实来源时间，缺来源为未知，不接 DSH、不改 `gate`/流程卡/归档格式。原 132 条 + R-010 27 条 + R-011 11 条，共 170 条测试。`node tools/gate.mjs` 是"完成"的唯一入口。版本与回滚见 [CHANGELOG.md](<CHANGELOG.md>)。
 
 ## 这是什么
 
@@ -30,7 +30,7 @@ node tools/receipt.mjs commit --expect-tree <stage 输出的树> --card R-001 --
 node tools/receipt.mjs show --rev HEAD
 ```
 
-自检：`node --test tools/test/`（167 条，含负控）。
+自检：`node --test tools/test/`（170 条，含负控）。
 
 ## 分段计时账本（R-011）
 
@@ -44,7 +44,7 @@ node tools/timing.mjs stop --card R-011 --phase build
 node tools/timing.mjs report --card R-011 [--json]
 ```
 
-墙钟是已闭合阶段窗口的并集；`agentActiveMs`/`humanWaitMs`/`toolGateMs` 各自先合并重叠区间再裁剪到这些窗口；无记录为 `null`，有记录但全在窗外为 `0`。`exec` 直接运行子命令并保留其退出码，`tool_gate` 时长来自真实前后时间；本版 `agent_active` 与 `human_wait` 只接受显式 `log`（DSH 等宿主适配器后续另立需求），不自动推断。账本只追加、不改 git 索引/分支，不进入 `docs-archive`，不改 `gate`/`PROCESS`/`AGENTS`/流程卡。设计与错误码见 [design/timing.md](<design/timing.md>)。
+墙钟是已闭合阶段窗口的并集；`agentActiveMs`/`humanWaitMs`/`toolGateMs` 各自先合并重叠区间再裁剪到这些窗口；无记录为 `null`，有记录但全在窗外为 `0`。`exec` 直接运行子命令并保留其退出码，`tool_gate` 时长来自真实前后时间；本版 `agent_active` 与 `human_wait` 只接受显式 `log`（DSH 等宿主适配器后续另立需求），不自动推断。账本只追加、不改 git 索引/分支，不进入 `docs-archive`，不改 `gate`/`PROCESS`/`AGENTS`/流程卡。写入命令通过系统临时目录中的仓库专属锁串行化“读—校验—追加”（不在仓库留锁文件），`--json` 在解析期出错也给一行 JSON 信封；以 `--` 开头的值用 `--flag=value`。设计与错误码见 [design/timing.md](<design/timing.md>)。
 
 ## 归档分支与可追溯发布（R-010）
 

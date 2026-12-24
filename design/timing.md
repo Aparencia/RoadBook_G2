@@ -10,7 +10,7 @@
 
 ## 1. 账本与记录
 
-账本路径固定 `docs/timing/ledger.jsonl`（仓库根相对，主分支持久证据），UTF-8、LF、每行一个 JSON 对象，只追加。写前先校验全账本；任何畸形/截断/不连续/重复 id 行都会使读/写失败并报 `LEDGER_CORRUPT`（带行号），不跳过、不重写。读命令不写文件；写命令除账本外不改任何文件、不碰 git 索引/分支/HEAD。
+账本路径固定 `docs/timing/ledger.jsonl`（仓库根相对，主分支持久证据），严格 UTF-8（无 BOM、非法字节不替换）、只接受单独 LF 行尾、每行一个 JSON 对象，只追加。写前先校验全账本；任何畸形/截断（含末尾缺 LF）、CRLF、非法 UTF-8、不连续、重复 id 行都会使读/写失败并报 `LEDGER_CORRUPT`（带行号），不跳过、不重写。读命令不写文件；写命令除账本外不改仓库内任何文件、不碰 git 索引/分支/HEAD。
 
 三种记录（字段顺序即规范化输出；时间为 UTC ISO 毫秒字符串）：
 
@@ -21,7 +21,7 @@
 ```
 
 - `card` 形如 `^R-\d{3}$`；`phase` 为小写 slug `^[a-z][a-z0-9-]{0,31}$`（如 `idea`、`clarify`、`requirement`、`build`、`review`、`release`、`archive`，工具不强制枚举）；`id` 为 `^[A-Za-z0-9._-]{1,80}$`，由工具生成或 `log --id` 指定。
-- 输入时间必须是带 `Z` 或 `±HH:MM` 时区的 ISO 8601；规范化成 UTC `toISOString()` 后比较。缺时区、不可解析或不存在的日期都是用法错误（退出 2）。
+- 输入时间必须是带 `Z` 或 `±HH:MM` 时区的 ISO 8601；规范化成 UTC `toISOString()` 后比较。年、月、日、时、分、秒与偏移逐项校验（含闰年、小月与 24:00），缺时区、不可解析或不存在的日期都是用法错误（退出 2），不依赖 `Date.parse` 自动归一化。
 - 每张卡同时最多一个未闭合阶段。`phase_start` 仅在该卡无打开阶段时可追加；`phase_end` 必须用 `closes` 指回当前打开的 `phase_start` 且 `at >= start.at`；`at == start.at` 是合法的零时长窗口。同一卡可多次开/关同一阶段（续做），各成独立窗口。
 - `interval.kind` 只收 `agent_active`、`human_wait`、`tool_gate`（CLI 同时接受连字符别名并写入下划线规范名）。`interval` 的 `end >= start`（相等为零时长）；允许重复/重叠，汇总时去重。可选 `label`（≤120 字符非空）与 `exitCode`（整数或 `null`）；`source` 缺省为 `cli`，`exec` 固定写 `timing:exec`。
 
@@ -36,7 +36,7 @@ node tools/timing.mjs exec  --card R-011 --phase build [--label <text>] [--json]
 node tools/timing.mjs report --card R-011 [--json]
 ```
 
-所有命令支持 `--cwd <dir>`；时间缺省 `--at` 取当前系统 UTC 时间（`log` 的 `--start/--end` 必填，不做默认）。`exec` 的 `--cwd` 必须放在 `--` 之前；`--` 后所有参数原样归子进程。
+所有命令支持 `--cwd <dir>`；时间缺省 `--at` 取当前系统 UTC 时间（`log` 的 `--start/--end` 必填，不做默认）。`exec` 的 `--cwd` 必须放在 `--` 之前；`--` 后所有参数原样归子进程。选项后的独立值不得以 `--` 开头或为 `-h`（视为缺值退出 2）；合法值本身含 `--`（如 `build--qa`、`evt--1`、`gate--v2`）照常可用；确需以 `--` 开头的值（如 `--label=--json`）用 `--flag=value` 写法。
 
 - `start`：追加 `phase_start`。若该卡已有未闭合阶段，退出 1 `PHASE_ALREADY_OPEN`，不追加。
 - `stop`：关闭当前打开阶段并追加 `phase_end`；无打开阶段 `NO_OPEN_PHASE`；阶段不对 `PHASE_NOT_OPEN`；`--at` 早于打开时刻 `TIME_ORDER_INVALID`；均不追加。
@@ -44,7 +44,9 @@ node tools/timing.mjs report --card R-011 [--json]
 - `exec`：先读并校验账本，再以 `spawnSync` 直接传参数数组（不经 shell、继承标准流）运行子命令；用运行前后真实系统时间记录 `tool_gate` 区间（`source:"timing:exec"`、可选 label、`exitCode`=子进程整数退出码或 `null`），再落账。子进程退出码 0–255 原样作为本命令退出码；信号终止或启动失败在落账后退出 2；落账失败退出 1。即使子进程失败，已发生的区间也要先记账。
 - `report`：只读。账本不存在返回 `{ok:true,phases:[]}` 退出 0；损坏退出 1 `LEDGER_CORRUPT`；文本与 JSON 表达同一数值；未知显示“未知”。
 
-退出码：0 成功/幂等 NOOP；1 业务或账本语义错误；2 用法/环境。JSON 模式失败输出 `{ok:false,code,message}` 到 stdout 一行。
+**跨进程互斥**：`start`/`stop`/`log` 与 `exec` 的落账阶段先取得仓库专属写锁，再在锁内重新读取并全量校验账本、做业务判断并追加一行；锁覆盖整个“读—校验—追加”临界区。锁是系统临时目录中的空目录（名由仓库规范绝对路径的 SHA-256 派生，内有持有者随机 token），不在仓库里创建文件，正常释放会删除；因此两个并发调用不会凭同一旧快照各追加一行，后到者看到先到者的结果（同 id 重试得到 `NOOP`，同卡第二次 `start` 得到 `PHASE_ALREADY_OPEN`）。`exec` 只在子进程结束后的落账临界区持锁，不把真实命令时长算进互斥区。进程异常遗留的锁超过 30 秒按目录 mtime 判为陈旧，原子改名为唯一墓碑后回收；旧持有者恢复后不会误删新锁。默认最多等待 35 秒，仍拿不到锁退出 1 `LEDGER_LOCKED`，其他取锁错误退出 1 `LEDGER_LOCK_FAILED`；`report` 不取锁、不写文件。
+
+退出码：0 成功/幂等 NOOP；1 业务或账本语义错误；2 用法/环境。任何 JSON 模式失败（包括未知参数/子命令、缺值等解析期错误）都输出 `{ok:false,code,message}` 到 stdout 一行；非 JSON 模式用法错误写 stderr 并附用法。
 
 ## 3. 四类时间的计算
 
@@ -115,9 +117,10 @@ stateDiagram-v2
 | 阶段已打开 / 未打开 / 阶段不匹配 / 时间早于打开 | 1 | `PHASE_ALREADY_OPEN` / `NO_OPEN_PHASE` / `PHASE_NOT_OPEN` / `TIME_ORDER_INVALID` |
 | log id 重复且内容不同 | 1 | `ID_CONFLICT` |
 | 写账本失败 / 读失败 | 1 | `LEDGER_WRITE_FAILED` / `LEDGER_READ_FAILED` |
+| 账本写锁取不到 / 等待超时 | 1 | `LEDGER_LOCK_FAILED` / `LEDGER_LOCKED` |
 | exec：落账失败 / 启动失败或信号 / 子进程非零 | 1 / 2 / 原码 | 落账失败优先，其次 2；否则保留子进程退出码 |
 
-测试：`tools/test/timing.test.mjs` 8 条快速真实临时仓库测试（阶段开/关与未知、区间并集/窗口裁剪/多阶段、log 幂等/冲突、exec 退出码与真测量、非法输入与损坏账本、只追加与只读、用法）；既有 159 条不改，总 167 条。内部计时只在 `docs/timing/ledger.jsonl` 一行内追加；`report`/帮助不改文件。
+测试：`tools/test/timing.test.mjs` 11 条真实临时仓库测试（阶段开/关与未知、区间并集/窗口裁剪/多阶段、log 幂等/冲突、exec 退出码与真测量、非法输入与损坏账本、只追加与只读、用法；严格日历/截断行号/CRLF/非法 UTF-8、参数边界与 JSON 错误信封、跨进程互斥与陈旧锁回收）；既有 159 条不改，总 170 条。内部计时只在 `docs/timing/ledger.jsonl` 一行内追加；`report`/帮助不改文件，临时写锁在系统临时目录且正常释放。
 
 ## 7. 自用与后续
 

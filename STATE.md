@@ -17,7 +17,7 @@
 
 ## 记录区（agent）
 
-- 圈状态：R-010 released（三轮独立审查通过 must-fix 0 / should 0 / nit 0；R-010.11 发布后证据：干净副本与发布头 gate 均 tests 159/159、receipts 107/107，release check 七项全绿，归档 10 条全绿，回滚树等 v0.9.0；用户 2026-12-24「发布」放行）
+- 圈状态：R-011 in-review-fix（独立审查首轮 must-fix 2 / should 4 / nit 2；R-011.5 修复并补回归，待复审；R-010 已发布，证据保留在未决 9 与最近完成）
 - 工作树：干净（本笔提交后）
 - 已发布版本：10（v0.1.0、v0.2.0、v0.3.0、v0.4.0、v0.5.0、v0.6.0、v0.7.0、v0.8.0、v0.9.0、v0.10.0）
 - 骨架改动（自 v0.1.0 起）：3（R-006 改 PROCESS.md 入口指引一处；R-007、R-008 零改动；R-009 改 AGENTS.md §6 边界一条，用户批准、独立一笔 R-009.4；R-010 仅按批准改 PROCESS.md 发布清点六→七并同步 5-1 卡，独立一笔 R-010.5，未改 AGENTS/gate/回执 schema）
@@ -33,7 +33,11 @@
   8. 发布后证据（R-009.12）：干净 worktree 取自 tag `v0.9.0`（HEAD 06b41f6），gate 退出 0（tests 132/132、receipts 96/96，耗时 363.3s）；发布头 `06b41f6` 在 main 复跑同样 132/132、96/96（耗时 347.7s）；回滚演练 `git revert --no-commit v0.8.0..v0.9.0` exit 0，31 个文件，索引树 `cfd4bd98` 等于 `v0.8.0` 树，重置后干净；bundle `.git/backups/roadbook-2g-v0.9.0.bundle`（verify 通过、完整历史，含 12 refs：2 分支 + 9 个 tag + HEAD，本地非异地）；release check 六项全绿（tag/process/changelog/review-head/state/bundle，审查头守卫基线 c61a703..v0.9.0：0 code paths）；`flow --card R-009` 判「已交付」、missing 为空；真机插件三行最终 enabled:true、fiberPhase:active。
   9. 发布后证据（R-010.11）：干净 worktree 取自 tag `v0.10.0`（HEAD `7bbe459`），gate 退出 0（tests 159/159、receipts 107/107，耗时 471.3s）；发布头 `7bbe459` 在 main 复跑同样 159/159、107/107（耗时 449.1s）；回滚演练 `git revert --no-commit v0.9.0..v0.10.0` exit 0，17 个文件，索引树 `7007f162` 等于 `v0.9.0` 树，重置后干净、`docs-archive` 仍为 `3b25f2b5`；bundle `.git/backups/roadbook-2g-v0.10.0.bundle`（verify 通过、完整历史，含 14 refs：3 分支 + 10 个 tag + HEAD，含 `refs/heads/docs-archive` 与 `Docs-Commit`，本地非异地）；`release check --bundle` 七项全绿（tag/process/changelog/review-head/archive/state/bundle，审查头 `24167ea..v0.10.0`：0 code paths）；`archive verify --all` 10 条全绿（28.8s）；`flow --card R-010` 判「已交付」、missing 为空、archive docsCommit `3b25f2b5`。归档分支与主分支无共同历史，源仅为本地 bundle 备份，不是异地副本。
 - 最近完成：
+  - 2026-12-24 · R-011.5：首轮独立审查 findings 处理——M1 截断/缺末尾 LF 报 `LEDGER_CORRUPT` 带行号；M2 严格日历/时刻/偏移校验拒绝不存在的日期；S1 重写参数边界、S2 JSON 解析期错误统一信封、S3 严格 UTF-8/LF 原始字节校验、S4 跨进程写锁（系统临时目录、持有者 token、陈旧锁回收）；N1 `crypto.randomUUID()` + 既有 id 查重。新增 3 条定向回归（先红后绿），总测试 170；README/design 同步。
+  - 2026-12-24 · R-011.4：自用真实计时账本入库 `docs/timing/ledger.jsonl`——R-011/build 墙钟 478146ms、由 `timing exec` 包装的真实 gate toolGateMs 471021ms；代理活跃/人等待保持 unknown，未补零。
+  - 2026-12-24 · R-011.3：分段计时账本实现——`tools/timing.mjs`、`tools/lib/timing.mjs`、`tools/test/timing.test.mjs` 8 条临时仓库契约、`design/timing.md` 与 README；旧 159 条测试零改动，全量 167/167。
   - 2026-12-24 · R-011.2：用户「批准 R-011，按单建设」批准需求草稿；需求单转 approved，裁决区落 R-011，进入建设。
+  - 2026-12-24 · R-011.1：R-011 分段计时账本需求草稿入池并激活 IDEAS；需求待人批准。
   - 2026-12-24 · R-010.11：发布后证据——干净副本与发布头 gate 159/159、107/107（471.3s / 449.1s）；回滚演练 17 文件且树等于 v0.9.0，重置后干净、归档 ref 保留；bundle verify 14 refs（含 docs-archive 与 Docs-Commit）；release check 七项全绿；archive verify --all 10 条全绿；flow R-010 已交付。版本/锚点按用户「发布」放行落笔至 7bbe459。
   - 2026-12-24 · R-010.10：发布 v0.10.0——先归档 R-010 定稿（源 715428a，Docs-Commit 3b25f2b58545ba6a8101842618946282ba93cea2），发布整合 CHANGELOG/README/IDEAS/STATE 并清点删除主分支 docs/specs/R-010.md、docs/reviews/R-010.md；注解 tag v0.10.0 指向本笔并带 Docs-Commit 与回滚命令（用户「发布」放行；发布后证据见 R-010.11）。
   - 2026-12-24 · R-010.9：三轮审查定稿入库（三轮 must-fix 0 / should 0 / nit 0；审查者 @24167ea gate 159/159、105/105、531.5s；归档集成 7/7）。

@@ -1,5 +1,7 @@
 // tools/lib/timing.mjs · R-011 分段计时账本：严格解析、只追加记录、四类时间派生
+import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 export const LEDGER_REL = 'docs/timing/ledger.jsonl';
@@ -14,7 +16,7 @@ export const KIND_FIELDS = Object.freeze({
   tool_gate: 'toolGateMs',
 });
 const FIELDS = ['wallMs', 'agentActiveMs', 'humanWaitMs', 'toolGateMs'];
-const TS_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
+const TS_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?(Z|([+-])(\d{2}):(\d{2}))$/;
 
 function fail(code, message, extra = {}) {
   return { ok: false, code, message, ...extra };
@@ -33,8 +35,26 @@ export function normalizeKind(value) {
 }
 
 export function normalizeTimestamp(value) {
-  if (typeof value !== 'string' || !TS_RE.test(value)) {
+  const match = typeof value === 'string' ? TS_RE.exec(value) : null;
+  if (!match) {
     return { ok: false, message: `时间必须是带时区的 ISO 8601：${String(value ?? '')}` };
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = Number(match[6]);
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const maxDay = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  const offsetHour = Number(match[10] ?? 0);
+  const offsetMinute = Number(match[11] ?? 0);
+  if (
+    month < 1 || month > 12 || day < 1 || day > maxDay[month - 1] ||
+    hour > 23 || minute > 59 || second > 59 ||
+    offsetHour > 23 || offsetMinute > 59
+  ) {
+    return { ok: false, message: `时间包含不存在的日历日期或时刻：${value}` };
   }
   const ms = Date.parse(value);
   if (!Number.isFinite(ms)) return { ok: false, message: `时间不可解析：${value}` };
@@ -56,7 +76,9 @@ function corrupt(line, message) {
 export function parseLedgerText(text) {
   if (typeof text !== 'string') return fail('LEDGER_CORRUPT', '账本不是文本');
   if (text === '') return { ok: true, records: [] };
-  if (!text.endsWith('\n')) return fail('LEDGER_CORRUPT', `账本末尾缺少换行（截断或手改）`);
+  if (!text.endsWith('\n')) {
+    return corrupt(text.split('\n').length, '账本末尾缺少换行（截断或手改）');
+  }
   const lines = text.slice(0, -1).split('\n');
   const records = [];
   const ids = new Map();
@@ -64,6 +86,7 @@ export function parseLedgerText(text) {
   for (let i = 0; i < lines.length; i += 1) {
     const line = i + 1;
     const rawLine = lines[i];
+    if (rawLine.includes('\r')) return corrupt(line, '包含 CR 字符；账本必须是 LF 行尾');
     if (rawLine.trim() === '') return corrupt(line, '空行');
     let raw;
     try {
@@ -122,15 +145,52 @@ export function parseLedgerText(text) {
   return { ok: true, records };
 }
 
+/** 原始字节严格按 UTF-8 解码，并按 LF 逐行校验；损坏时给出准确行号。 */
+function decodeLedgerBytes(buf) {
+  if (buf.length === 0) return { ok: true, text: '' };
+  const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+  const lines = [];
+  let lineStart = 0;
+  let line = 1;
+  for (let i = 0; i < buf.length; i += 1) {
+    if (buf[i] !== 0x0a) continue;
+    const segment = buf.subarray(lineStart, i);
+    let decoded;
+    try {
+      decoded = decoder.decode(segment);
+    } catch {
+      return corrupt(line, '不是合法 UTF-8');
+    }
+    if (decoded.includes('\r')) return corrupt(line, '包含 CR 字符；账本必须是 LF 行尾');
+    lines.push(decoded);
+    lineStart = i + 1;
+    line += 1;
+  }
+  if (lineStart < buf.length) {
+    const trailing = buf.subarray(lineStart);
+    try {
+      decoder.decode(trailing);
+    } catch {
+      return corrupt(line, '不是合法 UTF-8');
+    }
+    if (trailing.includes(0x0d)) return corrupt(line, '包含 CR 字符；账本必须是 LF 行尾');
+    return corrupt(line, '账本末尾缺少换行（截断或手改）');
+  }
+  return { ok: true, text: `${lines.join('\n')}\n` };
+}
+
 export function readLedger(root) {
   const file = path.join(root, LEDGER_PATH);
-  let raw;
+  let buf;
   try {
-    raw = fs.readFileSync(file, 'utf8');
+    buf = fs.readFileSync(file);
   } catch (err) {
     if (err?.code === 'ENOENT') return { ok: true, exists: false, raw: '', records: [], file };
     return fail('LEDGER_READ_FAILED', `读不到账本：${err.message}`);
   }
+  const decoded = decodeLedgerBytes(buf);
+  if (!decoded.ok) return decoded;
+  const raw = decoded.text;
   const parsed = parseLedgerText(raw);
   if (!parsed.ok) return parsed;
   return { ok: true, exists: true, raw, records: parsed.records, file };
@@ -143,6 +203,98 @@ export function appendRecord(root, record) {
     return { ok: true };
   } catch (err) {
     return fail('LEDGER_WRITE_FAILED', `写账本失败：${err.message}`);
+  }
+}
+
+const LOCK_STALE_MS = 30_000;
+const LOCK_TIMEOUT_MS = 35_000;
+const LOCK_POLL_MS = 15;
+const lockSleep = new Int32Array(new SharedArrayBuffer(4));
+
+/** 写锁放在系统临时目录，不写仓库内其他文件；键为规范化的仓库绝对路径。 */
+export function lockPathFor(root) {
+  const canonical = fs.realpathSync.native(root);
+  const key = crypto.createHash('sha256').update(canonical).digest('hex').slice(0, 32);
+  return path.join(os.tmpdir(), `roadbook-2g-timing-${key}.lock`);
+}
+
+/**
+ * 跨进程互斥：原子 mkdir 空目录作为锁；目录内 owner 文件保存持有者 token。
+ * 正常释放只删自己的锁；超时的锁先原子改名为唯一墓碑再清理，旧持有者不会误删新锁。
+ */
+export function acquireLedgerLock(root, options = {}) {
+  const {
+    timeoutMs = LOCK_TIMEOUT_MS,
+    staleMs = LOCK_STALE_MS,
+    pollMs = LOCK_POLL_MS,
+  } = options;
+  let lockPath;
+  try {
+    lockPath = lockPathFor(root);
+  } catch (err) {
+    return fail('LEDGER_LOCK_FAILED', `无法定位账本写锁：${err.message}`);
+  }
+  const token = crypto.randomUUID();
+  const ownerPath = path.join(lockPath, 'owner');
+  const startedAt = Date.now();
+  for (;;) {
+    let acquired = false;
+    try {
+      fs.mkdirSync(lockPath);
+      acquired = true;
+    } catch (err) {
+      if (err?.code !== 'EEXIST') {
+        return fail('LEDGER_LOCK_FAILED', `无法获取账本写锁：${err.message}`);
+      }
+    }
+    if (acquired) {
+      try {
+        fs.writeFileSync(ownerPath, token, { encoding: 'utf8', flag: 'wx' });
+      } catch (err) {
+        try { fs.rmSync(lockPath, { recursive: true, force: true }); } catch { /* 交由下一次陈旧锁回收 */ }
+        return fail('LEDGER_LOCK_FAILED', `无法写入账本写锁：${err.message}`);
+      }
+      let released = false;
+      return {
+        ok: true,
+        lockPath,
+        release() {
+          if (released) return { ok: true };
+          released = true;
+          try {
+            const current = fs.readFileSync(ownerPath, 'utf8');
+            if (current !== token) return { ok: true, lost: true };
+            fs.unlinkSync(ownerPath);
+            fs.rmdirSync(lockPath);
+            return { ok: true };
+          } catch (err) {
+            if (err?.code === 'ENOENT') return { ok: true, lost: true };
+            return fail('LEDGER_UNLOCK_FAILED', `释放账本写锁失败：${err.message}`);
+          }
+        },
+      };
+    }
+    let stale = false;
+    try {
+      const stat = fs.statSync(lockPath);
+      stale = Date.now() - stat.mtimeMs > staleMs;
+    } catch (err) {
+      if (err?.code === 'ENOENT') continue;
+    }
+    if (stale) {
+      const tombstone = `${lockPath}.stale-${process.pid}-${crypto.randomUUID()}`;
+      try {
+        fs.renameSync(lockPath, tombstone);
+        try { fs.rmSync(tombstone, { recursive: true, force: true }); } catch { /* 留下唯一墓碑，不阻塞新锁 */ }
+        continue;
+      } catch (err) {
+        if (err?.code === 'ENOENT') continue;
+      }
+    }
+    if (Date.now() - startedAt >= timeoutMs) {
+      return fail('LEDGER_LOCKED', `账本正被其他进程写入，等待 ${timeoutMs}ms 后仍未取得锁`);
+    }
+    Atomics.wait(lockSleep, 0, 0, pollMs);
   }
 }
 
@@ -222,6 +374,10 @@ export function buildReport(records, card) {
   };
 }
 
-export function newId() {
-  return `t-${Date.now().toString(36)}-${Math.random().toString(16).slice(2, 10)}`;
+export function newId(records = []) {
+  const existing = records instanceof Set ? records : new Set(records.map((record) => record.id));
+  for (;;) {
+    const id = `t-${crypto.randomUUID()}`;
+    if (!existing.has(id)) return id;
+  }
 }

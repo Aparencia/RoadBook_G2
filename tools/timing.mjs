@@ -8,6 +8,7 @@ import {
   ID_RE,
   LEDGER_REL,
   PHASE_RE,
+  acquireLedgerLock,
   appendRecord,
   buildReport,
   newId,
@@ -34,6 +35,7 @@ exec 保留子进程退出码（信号或启动失败映射为 2；落账失败�
 class UsageError extends Error {}
 
 const VALUE_FLAGS = new Set(['--card', '--phase', '--at', '--start', '--end', '--kind', '--id', '--label', '--source', '--cwd']);
+const CONTROL_FLAGS = new Set(['--json', '--help', '-h']);
 
 function parseArgs(argv) {
   const sep = argv.indexOf('--');
@@ -58,16 +60,29 @@ function parseArgs(argv) {
     const arg = head[i];
     if (arg === '--help' || arg === '-h') out.help = true;
     else if (arg === '--json') out.json = true;
-    else if (VALUE_FLAGS.has(arg)) {
-      const value = head[++i];
-      if (value === undefined) throw new UsageError(`${arg} 缺值`);
-      const key = arg.slice(2);
-      if (value.includes('--') && key !== 'label' && key !== 'source') throw new UsageError(`${arg} 缺值`);
-      out[key] = value;
+    else if (arg.startsWith('--') && arg.includes('=') && VALUE_FLAGS.has(arg.slice(0, arg.indexOf('=')))) {
+      const eq = arg.indexOf('=');
+      out[arg.slice(2, eq)] = arg.slice(eq + 1);
+    } else if (VALUE_FLAGS.has(arg)) {
+      const value = head[i + 1];
+      if (value === undefined || value.startsWith('--') || CONTROL_FLAGS.has(value)) {
+        throw new UsageError(`${arg} 缺值`);
+      }
+      out[arg.slice(2)] = value;
+      i += 1;
     } else if (!arg.startsWith('-') && out.command === null) out.command = arg;
     else throw new UsageError(`未知参数：${arg}`);
   }
   return { opts: out, child, hadSep: sep >= 0 };
+}
+
+function usageFailure(message, json, showUsage = true) {
+  if (json) {
+    process.stdout.write(JSON.stringify({ ok: false, code: 'USAGE_INVALID', message }) + '\n');
+  } else {
+    process.stderr.write(`${message}\n${showUsage ? `\n${USAGE}\n` : ''}`);
+  }
+  process.exitCode = 2;
 }
 
 function fail(code, message, exit, json) {
@@ -94,11 +109,26 @@ function phaseError(value) {
 function parseOptionalAt(value, fallbackNow = true) {
   if (value === null) {
     if (!fallbackNow) return { ok: false, code: 'TIMESTAMP_INVALID', message: '缺时间' };
-    return { ok: true, iso: new Date().toISOString(), ms: Date.now() };
+    const ms = Date.now();
+    return { ok: true, iso: new Date(ms).toISOString(), ms };
   }
   const parsed = normalizeTimestamp(value);
   if (!parsed.ok) return { ok: false, code: 'TIMESTAMP_INVALID', message: parsed.message };
   return parsed;
+}
+
+function withLedgerLock(opts, root, action) {
+  const lock = acquireLedgerLock(root);
+  if (!lock.ok) {
+    fail(lock.code, lock.message, 1, opts.json);
+    return;
+  }
+  try {
+    action();
+  } finally {
+    const released = lock.release();
+    if (!released.ok) process.stderr.write(`[红] ${released.code}：${released.message}\n`);
+  }
 }
 
 function validateLabelOrSource(opts) {
@@ -158,24 +188,39 @@ function runExec(opts, child, root) {
   const endedAt = new Date();
   let endedMs = endedAt.getTime();
   if (endedMs < startedMs) endedMs = startedMs;
-  const record = {
-    type: 'interval',
-    id: newId(),
-    card: opts.card,
-    phase: opts.phase,
-    kind: 'tool_gate',
-    start: startedAt.toISOString(),
-    end: new Date(endedMs).toISOString(),
-    source: 'timing:exec',
-  };
-  if (opts.label !== null) record.label = opts.label;
-  record.exitCode = Number.isInteger(result.status) ? result.status : null;
-  const appended = appendRecord(root, record);
-  if (!appended.ok) {
-    fail(appended.code, appended.message, 1, opts.json);
+  const lock = acquireLedgerLock(root);
+  if (!lock.ok) {
+    fail(lock.code, lock.message, 1, opts.json);
     return;
   }
-  if (opts.json) process.stdout.write(JSON.stringify({ ok: true, code: 'OK', record }) + '\n');
+  try {
+    const ledger = readLedger(root);
+    if (!ledger.ok) {
+      fail(ledger.code, ledger.message, 1, opts.json);
+      return;
+    }
+    const record = {
+      type: 'interval',
+      id: newId(ledger.records),
+      card: opts.card,
+      phase: opts.phase,
+      kind: 'tool_gate',
+      start: startedAt.toISOString(),
+      end: new Date(endedMs).toISOString(),
+      source: 'timing:exec',
+    };
+    if (opts.label !== null) record.label = opts.label;
+    record.exitCode = Number.isInteger(result.status) ? result.status : null;
+    const appended = appendRecord(root, record);
+    if (!appended.ok) {
+      fail(appended.code, appended.message, 1, opts.json);
+      return;
+    }
+    if (opts.json) process.stdout.write(JSON.stringify({ ok: true, code: 'OK', record }) + '\n');
+  } finally {
+    const released = lock.release();
+    if (!released.ok) process.stderr.write(`[红] ${released.code}：${released.message}\n`);
+  }
   if (result.error) {
     process.stderr.write(`[红] EXEC_SPAWN_FAILED：${result.error.message}\n`);
     process.exitCode = 2;
@@ -188,13 +233,14 @@ function runExec(opts, child, root) {
 }
 
 export function main(argv) {
+  const sepIndex = argv.indexOf('--');
+  const jsonHint = argv.slice(0, sepIndex >= 0 ? sepIndex : argv.length).includes('--json');
   let parsed;
   try {
     parsed = parseArgs(argv);
   } catch (err) {
     if (!(err instanceof UsageError)) throw err;
-    process.stderr.write(`${err.message}\n\n${USAGE}\n`);
-    process.exitCode = 2;
+    usageFailure(err.message, jsonHint);
     return;
   }
   const { opts, child, hadSep } = parsed;
@@ -203,8 +249,7 @@ export function main(argv) {
     return;
   }
   if (!opts.command) {
-    process.stderr.write(`缺子命令\n\n${USAGE}\n`);
-    process.exitCode = 2;
+    usageFailure('缺子命令', opts.json);
     return;
   }
   const allowedByCommand = {
@@ -216,8 +261,7 @@ export function main(argv) {
   };
   const allowed = allowedByCommand[opts.command];
   if (!allowed) {
-    process.stderr.write(`未知子命令：${opts.command}\n\n${USAGE}\n`);
-    process.exitCode = 2;
+    usageFailure(`未知子命令：${opts.command}`, opts.json);
     return;
   }
   const shapeError = validateCommon(opts, allowed);
@@ -287,23 +331,25 @@ export function main(argv) {
       fail(at.code, at.message, 2, opts.json);
       return;
     }
-    const ledger = readLedger(root);
-    if (!ledger.ok) {
-      fail(ledger.code, ledger.message, 1, opts.json);
-      return;
-    }
-    const open = openPhaseFor(ledger.records, opts.card);
-    if (open) {
-      fail('PHASE_ALREADY_OPEN', `${opts.card} 已有未闭合阶段 ${open.phase}（${open.at}）`, 1, opts.json);
-      return;
-    }
-    const record = { type: 'phase_start', id: newId(), card: opts.card, phase: opts.phase, at: at.iso };
-    const appended = appendRecord(root, record);
-    if (!appended.ok) {
-      fail(appended.code, appended.message, 1, opts.json);
-      return;
-    }
-    printRecord(opts, 'start', record);
+    withLedgerLock(opts, root, () => {
+      const ledger = readLedger(root);
+      if (!ledger.ok) {
+        fail(ledger.code, ledger.message, 1, opts.json);
+        return;
+      }
+      const open = openPhaseFor(ledger.records, opts.card);
+      if (open) {
+        fail('PHASE_ALREADY_OPEN', `${opts.card} 已有未闭合阶段 ${open.phase}（${open.at}）`, 1, opts.json);
+        return;
+      }
+      const record = { type: 'phase_start', id: newId(ledger.records), card: opts.card, phase: opts.phase, at: at.iso };
+      const appended = appendRecord(root, record);
+      if (!appended.ok) {
+        fail(appended.code, appended.message, 1, opts.json);
+        return;
+      }
+      printRecord(opts, 'start', record);
+    });
     return;
   }
 
@@ -313,31 +359,33 @@ export function main(argv) {
       fail(at.code, at.message, 2, opts.json);
       return;
     }
-    const ledger = readLedger(root);
-    if (!ledger.ok) {
-      fail(ledger.code, ledger.message, 1, opts.json);
-      return;
-    }
-    const open = openPhaseFor(ledger.records, opts.card);
-    if (!open) {
-      fail('NO_OPEN_PHASE', `${opts.card} 没有打开的阶段`, 1, opts.json);
-      return;
-    }
-    if (open.phase !== opts.phase) {
-      fail('PHASE_NOT_OPEN', `${opts.card} 当前打开的是 ${open.phase}，不是 ${opts.phase}`, 1, opts.json);
-      return;
-    }
-    if (at.ms < open.atMs) {
-      fail('TIME_ORDER_INVALID', `结束时间早于开始时间：${at.iso} < ${open.at}`, 1, opts.json);
-      return;
-    }
-    const record = { type: 'phase_end', id: newId(), card: opts.card, phase: opts.phase, at: at.iso, closes: open.id };
-    const appended = appendRecord(root, record);
-    if (!appended.ok) {
-      fail(appended.code, appended.message, 1, opts.json);
-      return;
-    }
-    printRecord(opts, 'stop', record);
+    withLedgerLock(opts, root, () => {
+      const ledger = readLedger(root);
+      if (!ledger.ok) {
+        fail(ledger.code, ledger.message, 1, opts.json);
+        return;
+      }
+      const open = openPhaseFor(ledger.records, opts.card);
+      if (!open) {
+        fail('NO_OPEN_PHASE', `${opts.card} 没有打开的阶段`, 1, opts.json);
+        return;
+      }
+      if (open.phase !== opts.phase) {
+        fail('PHASE_NOT_OPEN', `${opts.card} 当前打开的是 ${open.phase}，不是 ${opts.phase}`, 1, opts.json);
+        return;
+      }
+      if (at.ms < open.atMs) {
+        fail('TIME_ORDER_INVALID', `结束时间早于开始时间：${at.iso} < ${open.at}`, 1, opts.json);
+        return;
+      }
+      const record = { type: 'phase_end', id: newId(ledger.records), card: opts.card, phase: opts.phase, at: at.iso, closes: open.id };
+      const appended = appendRecord(root, record);
+      if (!appended.ok) {
+        fail(appended.code, appended.message, 1, opts.json);
+        return;
+      }
+      printRecord(opts, 'stop', record);
+    });
     return;
   }
 
@@ -365,38 +413,40 @@ export function main(argv) {
     fail('TIME_ORDER_INVALID', `区间结束早于开始：${end.iso} < ${start.iso}`, 1, opts.json);
     return;
   }
-  const ledger = readLedger(root);
-  if (!ledger.ok) {
-    fail(ledger.code, ledger.message, 1, opts.json);
-    return;
-  }
-  const id = opts.id ?? newId();
-  const record = {
-    type: 'interval',
-    id,
-    card: opts.card,
-    phase: opts.phase,
-    kind,
-    start: start.iso,
-    end: end.iso,
-    source: opts.source ?? 'cli',
-  };
-  if (opts.label !== null) record.label = opts.label;
-  const existing = ledger.records.find((entry) => entry.id === id);
-  if (existing) {
-    if (JSON.stringify(existing) === JSON.stringify(record)) {
-      printRecord(opts, 'log', existing, 'NOOP');
+  withLedgerLock(opts, root, () => {
+    const ledger = readLedger(root);
+    if (!ledger.ok) {
+      fail(ledger.code, ledger.message, 1, opts.json);
       return;
     }
-    fail('ID_CONFLICT', `id 已存在且内容不同：${id}`, 1, opts.json);
-    return;
-  }
-  const appended = appendRecord(root, record);
-  if (!appended.ok) {
-    fail(appended.code, appended.message, 1, opts.json);
-    return;
-  }
-  printRecord(opts, 'log', record);
+    const id = opts.id ?? newId(ledger.records);
+    const record = {
+      type: 'interval',
+      id,
+      card: opts.card,
+      phase: opts.phase,
+      kind,
+      start: start.iso,
+      end: end.iso,
+      source: opts.source ?? 'cli',
+    };
+    if (opts.label !== null) record.label = opts.label;
+    const existing = ledger.records.find((entry) => entry.id === id);
+    if (existing) {
+      if (JSON.stringify(existing) === JSON.stringify(record)) {
+        printRecord(opts, 'log', existing, 'NOOP');
+        return;
+      }
+      fail('ID_CONFLICT', `id 已存在且内容不同：${id}`, 1, opts.json);
+      return;
+    }
+    const appended = appendRecord(root, record);
+    if (!appended.ok) {
+      fail(appended.code, appended.message, 1, opts.json);
+      return;
+    }
+    printRecord(opts, 'log', record);
+  });
 }
 
 if (import.meta.main) main(process.argv.slice(2));
