@@ -60,6 +60,12 @@
       "version": "v0.10.0",
       "manifest": "R-010/manifest.json",
       "files": 2
+    },
+    {
+      "card": "R-011",
+      "version": "v0.11.0",
+      "manifest": "R-011/manifest.json",
+      "files": 2
     }
   ]
 }
