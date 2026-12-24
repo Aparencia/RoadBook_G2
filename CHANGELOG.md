@@ -1,5 +1,39 @@
 # CHANGELOG
 
+## [0.10.0] - 2026-12-24
+
+第十圈：归档分支与可追溯发布——定稿过程文档在发布前写入独立孤儿分支 `docs-archive`，主分支继续只保留运行真值与长期知识；R-001–R-009 已回填，R-010 定稿归档为第 10 条，`v0.10.0` 起注解 tag 用 `Docs-Commit` 绑定归档提交。R-010.5 按红线单独一笔把 `PROCESS.md` 发布清点从六条改为七条（归档先行、先归档后删过程文档）；`AGENTS.md`、`gate`、回执 schema 与插件未改。原有 132 条测试零改动，新增 27 条（`archive.test.mjs` 20 + `archive-integration.test.mjs` 7），总 159 条。
+
+### 新增
+
+- `tools/archive.mjs` 与 `tools/lib/archive.mjs`：归档分支 `docs-archive` 的 `export`（从已提交源快照写孤儿/追加提交，只用临时索引、对象与 `update-ref`，不切分支、不碰主索引与工作树）、`show`（查看记录/原样输出单文件）、`list`、`verify --tag|--all`。归档目录为 `R-xxx/{manifest.json,spec.md,review.md,review-*.md}` 加派生 `index.json`；每文件记录 `sourceCommit`/`sourcePath`/`bytes`/`sha256`，manifest 记录 `sourceCommits`。按原始字节（`gitBuffer`）读取、写入与校验，支持非 UTF-8 材料。
+- `docs-archive` 历史回填：R-001–R-009 九条、共 19 个文件逐字节取自各自定稿源提交；R-008 的需求单/主审单来自 `e34fd7e`，补审单来自 `14f64fd`，manifest 逐文件记录双源。归档首条无父、后续单父追加，`archive verify --all` 核对非空、版本唯一、每个版本 tag 有对应记录与 card、根树/记录树精确 100644 blob 与内容校验。
+- `tools/lib/git.mjs` 增 `gitBuffer`（原始字节读取）；`tools/lib/release.mjs` 对 `v0.10.0` 起且仓库含归档工具的 tag 自动增 `archive` 检查（旧 tag 仍六项、不新增），并在空临时 bare 对象库隔离 `bundle verify`/`unbundle` 后核对 bundle 内含 `docs-archive` 头与 `Docs-Commit` 对象；`flow` 对已交付且归档版本匹配的记录附只读 `archive:{ref,path,docsCommit,version}`，不改阶段与 `missing`。
+- `design/archive.md`：归档格式、多源回填、写入失败边界、错误码、隔离 bundle 口径、数据流图与发布时序图；`tools/test/archive.test.mjs` 20 条与 `tools/test/archive-integration.test.mjs` 7 条，覆盖导出/只读/幂等/冲突/篡改/多源/Docs-Commit/bundle/flow、原始字节、精确树模式与 root 杂项、非法后缀、全局 Git 配置隔离、thin bundle 及临时目录不可用受控失败。
+
+### 变更
+
+- `PROCESS.md` 发布清点六条→七条（R-010.5 单独一笔）：发布提交前先用 `archive.mjs export` 归档、保留 `Docs-Commit`，旧版本补档不改旧 tag；tag 注解加 `Docs-Commit`（v0.10.0 起），发布后 `archive verify`、`release check`、含 `docs-archive` 的 bundle `--all` 备份校验。改前红/改后绿探针证据记在 R-010.5 提交正文；同步 `cards/5-1-归档.md` 与 README 用法。
+- `README.md`：状态升到 v0.10.0，自检 159 条，新增“归档分支与可追溯发布（R-010）”命令/口径与设计目录；说明 bundle 检查在系统临时隔离 bare 库执行并清理、不写真实仓库。`design/archive.md` 同步隔离 bundle 与测试计数。
+- `IDEAS.md`：R-010 归档分支 active → done（v0.10.0）；保留 v0.11.0 分段计时账本、v0.12.0 稳定工具层、v0.13.0 编译知识页/配方为候选；旧残余不动。`STATE.md` 按发布收尾：当前需求无、下一步待意图（建议 v0.11.0 分段计时，先经意图澄清立单），版本/锚点 v0.10.0，已发布版本 10，骨架改动 2→3（R-010 只改 PROCESS 发布清点，未改 AGENTS/gate/回执 schema）。
+- 用卡记录与卡改变了什么决定（R-010）：
+  - `2-1 需求澄清` + `2-2 需求范围`：把多轮探讨收敛为三条人裁（归档只收过程文档、回填 R-001–R-009、计时/PTC 工具不进本版），形成 8 条可执行验收与明确非目标；用户“可以 按照推荐”批准。
+  - `4-1 分批编码`：先做归档核心与真实临时仓库负控，再做发布/flow 接入和回填；R-008 多源与逐字节校验在实现中显式处理，测试原 132 条不改；独立审查后将 150 条扩到 159 条回归。
+  - `4-2 代码审查`：独立 `reviewer-r010` 首轮抓出 5 个 must-fix（`verify --all` 空/缺记录与重复版本误绿、非 UTF-8 有损改写、已有他卡 tag 版本可复用、thin bundle 依赖外层对象库）与 3 should/nit；R-010.6 修复后二轮通过但留 1 个非阻断口径 should（隔离临时盘与“不写盘”措辞/无 TEMP 时裸 ENOENT）；R-010.8 修口径并让 TEMP 不可用返回受控 bundle fail，三轮 **0/0/0**。
+  - `5-1 归档`：先导出 R-010 定稿（`source=715428a`，归档提交 `3b25f2b58545ba6a8101842618946282ba93cea2`）再由发布提交删除主分支 `docs/specs/R-010.md`、`docs/reviews/R-010.md`；tag 注解同时记录发布提交全哈希、回滚命令与 `Docs-Commit`；结论留存 `design/archive.md`、README、本 CHANGELOG。
+- 图示取舍（R-010）：需求单与 `design/archive.md` 留存归档 DFD 与发布时序图；未画 ER（无数据库）、类图/对象图（函数与 JSON，无类层次）、部署图（本机 Node+git，无服务拓扑）；未引入渲染器，未声称视觉渲染验证。
+
+### 审查
+
+- `reviewer-r010` 三轮独立只读复检。首轮 @`1450061`：退回 must-fix 5 / should 3 / nit 1；R-010.6（`5451381`）逐项修复：`verify --all` 非空/版本唯一/tag 记录完备、原始 Buffer 归档与校验、tag 归属防复用、临时 bare 库隔离 bundle、根/记录树精确模式、非法审查后缀前置拒绝、测试隔离全局 git 配置、manifest 原字节输出。二轮 @`5451381`：must-fix 0 / should 1（新 R2-S1）/ nit 0；R-010.8（`24167ea`）改“不写真实仓库，仅用并清理系统临时 bare 库”口径并让临时目录缺失返回受控 fail（exit 1 结构化 checks），新增回归后 159 条。三轮 @`24167ea`：**通过，must-fix 0 / should 0 / nit 0**；审查者实跑 `gate` tests 159/159、receipts 105/105、exit 0、531.5s，定向 archive 集成 7/7，历史归档 9 条全绿，旧 v0.1–v0.9 九 tag/九 bundle `release check` 仍六项全绿。
+- 审查单定稿经 R-010.9（`715428a`）入库；三轮报告归档于 `docs-archive:R-010/review.md`，主分支过程文档随本发布提交清点删除。发布后证据见 STATE R-010.11。
+
+### 回滚
+
+- 从 v0.10.0 回到 v0.9.0：`git revert --no-commit v0.9.0..v0.10.0`，检查后提交。
+- 只读回看：`git checkout v0.9.0`。
+- 发布提交见 tag `v0.10.0` 注解（含发布提交全哈希、回滚命令与 `Docs-Commit`）；归档分支 `docs-archive` 与其历史不由 git revert 删除，回退代码后仍可读；发布备份 `.git/backups/roadbook-2g-v0.10.0.bundle` 应包含 `refs/heads/docs-archive`。回退后确认工作树干净、归档 ref 保留。R-010.5 的 `PROCESS.md` 判据改动如需单独回退，应另立规则改动并保留本记录。
+
 ## [0.9.0] - 2026-12-21
 
 第九圈：插件化——RoadBook 2G 首次成为可真实装入本机 desktop profile 的 DSH Host bundle `roadbook-2g`：核心行持久加载工作法，两个可选 skill 扩展（需求澄清、图导）各自独立开关。核心在所有 git 项目的开发意图回合自动注入；目录取宿主当前 `workingDirectory` 投影（Host move / worktree 生效），抗上下文压缩，只注入指导、不拦截工具、不写目标项目、不建遥测或常驻服务。`AGENTS.md §6` 仅按用户批准改一条边界（R-009.4 单独一笔）；`PROCESS.md`、`tools/gate.mjs`、回执 schema 与发布检查零改动；原有 111 条测试零改动，新增插件契约 21 条。
