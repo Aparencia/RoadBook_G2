@@ -1,6 +1,6 @@
 # RoadBook 2G
 
-**状态**：**v0.10.0（2026-12-24）已发布**；R-011 分段计时账本已实现，独立审查三轮 findings 已修复，待复审与发布 v0.11.0。R-010 归档分支与可追溯发布：定稿过程文档写入独立 `docs-archive` 分支，R-001–R-010 共 10 条，`v0.10.0` 起注解 tag 带 `Docs-Commit`；R-011 新增 `docs/timing/ledger.jsonl` 与 `tools/timing.mjs`，只记真实来源时间，缺来源为未知，不接 DSH、不改 `gate`/流程卡/归档格式。原 132 条 + R-010 27 条 + R-011 11 条，共 170 条测试。`node tools/gate.mjs` 是"完成"的唯一入口。版本与回滚见 [CHANGELOG.md](<CHANGELOG.md>)。
+**状态**：**v0.10.0（2026-12-24）已发布**；R-011 分段计时账本已实现，独立审查四轮通过（must-fix 0 / should 0 / nit 1 可选），待放行与发布 v0.11.0。R-010 归档分支与可追溯发布：定稿过程文档写入独立 `docs-archive` 分支，R-001–R-010 共 10 条，`v0.10.0` 起注解 tag 带 `Docs-Commit`；R-011 新增 `docs/timing/ledger.jsonl` 与 `tools/timing.mjs`，只记真实来源时间，缺来源为未知，不接 DSH、不改 `gate`/流程卡/归档格式。原 132 条 + R-010 27 条 + R-011 11 条，共 170 条测试。`node tools/gate.mjs` 是"完成"的唯一入口。版本与回滚见 [CHANGELOG.md](<CHANGELOG.md>)。
 
 ## 这是什么
 

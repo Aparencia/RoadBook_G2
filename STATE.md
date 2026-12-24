@@ -17,7 +17,7 @@
 
 ## 记录区（agent）
 
-- 圈状态：R-011 in-review-fix（第三轮独立复审已核销 M3/M4/S5/S6；新 must-fix 1：M5 等待者凭旧 owner 快照在旧持有者正常释放并退出后会误搬新锁；R-011.7 放弃固定锁槽/回收改名，改用 Lamport bakery 唯一登记排队，只用自身 token 文件，PID 存活仅用于忽略/清理死登记，待第四轮复审；R-010 已发布，证据保留在未决 9 与最近完成）
+- 圈状态：R-011 reviewed（第四轮独立复审通过：62890d6..173b007，must-fix 0 / should 0 / nit 1 可选 N3；M1–M5、S1–S6、N1/N2 全部关闭；N3 仅进程硬杀在 `.tmp-*` 发布前会留隐藏 Temp 文件/空队列目录，不影响互斥/账本，可选后续 GC；待用户明确放行 v0.11.0；R-010 已发布证据保留在未决 9 与最近完成）
 - 工作树：干净（本笔提交后）
 - 已发布版本：10（v0.1.0、v0.2.0、v0.3.0、v0.4.0、v0.5.0、v0.6.0、v0.7.0、v0.8.0、v0.9.0、v0.10.0）
 - 骨架改动（自 v0.1.0 起）：3（R-006 改 PROCESS.md 入口指引一处；R-007、R-008 零改动；R-009 改 AGENTS.md §6 边界一条，用户批准、独立一笔 R-009.4；R-010 仅按批准改 PROCESS.md 发布清点六→七并同步 5-1 卡，独立一笔 R-010.5，未改 AGENTS/gate/回执 schema）
@@ -33,6 +33,7 @@
   8. 发布后证据（R-009.12）：干净 worktree 取自 tag `v0.9.0`（HEAD 06b41f6），gate 退出 0（tests 132/132、receipts 96/96，耗时 363.3s）；发布头 `06b41f6` 在 main 复跑同样 132/132、96/96（耗时 347.7s）；回滚演练 `git revert --no-commit v0.8.0..v0.9.0` exit 0，31 个文件，索引树 `cfd4bd98` 等于 `v0.8.0` 树，重置后干净；bundle `.git/backups/roadbook-2g-v0.9.0.bundle`（verify 通过、完整历史，含 12 refs：2 分支 + 9 个 tag + HEAD，本地非异地）；release check 六项全绿（tag/process/changelog/review-head/state/bundle，审查头守卫基线 c61a703..v0.9.0：0 code paths）；`flow --card R-009` 判「已交付」、missing 为空；真机插件三行最终 enabled:true、fiberPhase:active。
   9. 发布后证据（R-010.11）：干净 worktree 取自 tag `v0.10.0`（HEAD `7bbe459`），gate 退出 0（tests 159/159、receipts 107/107，耗时 471.3s）；发布头 `7bbe459` 在 main 复跑同样 159/159、107/107（耗时 449.1s）；回滚演练 `git revert --no-commit v0.9.0..v0.10.0` exit 0，17 个文件，索引树 `7007f162` 等于 `v0.9.0` 树，重置后干净、`docs-archive` 仍为 `3b25f2b5`；bundle `.git/backups/roadbook-2g-v0.10.0.bundle`（verify 通过、完整历史，含 14 refs：3 分支 + 10 个 tag + HEAD，含 `refs/heads/docs-archive` 与 `Docs-Commit`，本地非异地）；`release check --bundle` 七项全绿（tag/process/changelog/review-head/archive/state/bundle，审查头 `24167ea..v0.10.0`：0 code paths）；`archive verify --all` 10 条全绿（28.8s）；`flow --card R-010` 判「已交付」、missing 为空、archive docsCommit `3b25f2b5`。归档分支与主分支无共同历史，源仅为本地 bundle 备份，不是异地副本。
 - 最近完成：
+  - 2026-12-25 · R-011.8：第四轮独立复审通过（reviewer-r011，must-fix 0 / should 0 / nit 1 可选 N3）；M5 同类交错、choosing 窗口、同号平局、后来者取更大号、死登记回收、PID 复用保守等待、默认 35s 超时、40 路同 id/start、640 次带临界区标记零重叠均通过；审查单四轮全文入库，README/IDEAS/STATE 记录区同步为 reviewed 待放行；裁决区未改。
   - 2026-12-24 · R-011.7：第三轮复审 M5 修复——写锁从固定锁目录/PID 快照回收改为 Lamport bakery 排队：系统 Temp 仓库专属 `.queue` 下每参与者原子发布唯一 `choosing.<token>` 与 `ticket.<token>`（number=max活票据+1，token破同号），等所有存活 choosing 消失且无更小 (number,token) 才进入；只删除自己的登记，死亡（仅 ESRCH）登记忽略并按唯一 token 文件清理，无固定槽位/墓碑/跨代改名。第三轮新增 M5 的旧实现冻结快照不再可能误删新参与者；文档改为排队协议；定向 11/11、20 路同 id 与 20 路 start 压测通过、Temp 残留 0；总测试仍 170。
   - 2026-12-24 · R-011.6：第二轮复审 findings 修复——M3/M4：写锁改为候选目录完整 owner 原子发布，等待/回收只以 `process.kill(pid,0)` 明确 `ESRCH` 为死亡判据（存活或判不了永不按 mtime/等待时长夺锁）；死锁原子改名 `.dead-<旧token>` 非空永久哨兵（此固定槽/墓碑设计因 M5 已由 R-011.7 的 Lamport bakery 替换）；S5：归一化 UTC 年超出 0000–9999 拒绝（exit 2，不落账）。S6：显式空/空白 `--cwd` 退出 2 `USAGE_INVALID`。3 条定向回归扩边界；旧提交隔离副本 8/11 红，新实现 11/11 绿；总测试仍 170。
   - 2026-12-24 · R-011.5：首轮独立审查 findings 处理——M1 截断/缺末尾 LF 报 `LEDGER_CORRUPT` 带行号；M2 严格日历/时刻/偏移校验拒绝不存在的日期；S1 重写参数边界、S2 JSON 解析期错误统一信封、S3 严格 UTF-8/LF 原始字节校验、S4 跨进程写锁初版（按 mtime 回收，已由 R-011.6 重设计替换）；N1 `crypto.randomUUID()` + 既有 id 查重。新增 3 条定向回归（先红后绿），总测试 170；README/design 同步。
