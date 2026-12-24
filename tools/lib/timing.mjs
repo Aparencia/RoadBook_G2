@@ -58,7 +58,12 @@ export function normalizeTimestamp(value) {
   }
   const ms = Date.parse(value);
   if (!Number.isFinite(ms)) return { ok: false, message: `时间不可解析：${value}` };
-  return { ok: true, iso: new Date(ms).toISOString(), ms };
+  const normalized = new Date(ms);
+  const yearUtc = normalized.getUTCFullYear();
+  if (yearUtc < 0 || yearUtc > 9999) {
+    return { ok: false, message: `时间规范化后超出账本四位年范围（0000–9999）：${value}` };
+  }
+  return { ok: true, iso: normalized.toISOString(), ms };
 }
 
 function validateText(value, field, max) {
@@ -206,7 +211,6 @@ export function appendRecord(root, record) {
   }
 }
 
-const LOCK_STALE_MS = 30_000;
 const LOCK_TIMEOUT_MS = 35_000;
 const LOCK_POLL_MS = 15;
 const lockSleep = new Int32Array(new SharedArrayBuffer(4));
@@ -218,14 +222,38 @@ export function lockPathFor(root) {
   return path.join(os.tmpdir(), `roadbook-2g-timing-${key}.lock`);
 }
 
+function readLockOwner(lockPath) {
+  try {
+    const owner = JSON.parse(fs.readFileSync(path.join(lockPath, 'owner'), 'utf8'));
+    if (!owner || typeof owner.token !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(owner.token)) return null;
+    if (!Number.isInteger(owner.pid) || owner.pid <= 0) return null;
+    return owner;
+  } catch {
+    return null;
+  }
+}
+
+/** true=存活，false=已不存在（ESRCH），null=判不了（保守当作仍存活）。 */
+function pidIsAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    if (err?.code === 'ESRCH') return false;
+    return null;
+  }
+}
+
 /**
- * 跨进程互斥：原子 mkdir 空目录作为锁；目录内 owner 文件保存持有者 token。
- * 正常释放只删自己的锁；超时的锁先原子改名为唯一墓碑再清理，旧持有者不会误删新锁。
+ * 跨进程互斥（仅本机）：先在唯一候选目录内完整写好 owner（随机 token + pid），
+ * 再原子改名为固定锁目录。只有持有者进程已不存在（ESRCH）才允许回收；
+ * 存活或判不了的进程永不因等待/挂起时长被夺锁。回收时把旧锁原子改名为
+ * 以旧 token 命名的永久墓碑（.dead-<token>）：同一代的迟到回收者无法用同名
+ * 墓碑搬走新锁，新锁使用新 token/新墓碑，故检查与改名之间不存在按路径误删。
  */
 export function acquireLedgerLock(root, options = {}) {
   const {
     timeoutMs = LOCK_TIMEOUT_MS,
-    staleMs = LOCK_STALE_MS,
     pollMs = LOCK_POLL_MS,
   } = options;
   let lockPath;
@@ -235,63 +263,69 @@ export function acquireLedgerLock(root, options = {}) {
     return fail('LEDGER_LOCK_FAILED', `无法定位账本写锁：${err.message}`);
   }
   const token = crypto.randomUUID();
-  const ownerPath = path.join(lockPath, 'owner');
+  const ownerText = JSON.stringify({ version: 2, token, pid: process.pid });
+  const candidatePath = `${lockPath}.candidate-${token}`;
   const startedAt = Date.now();
+  let lastPublishError = null;
   for (;;) {
-    let acquired = false;
     try {
-      fs.mkdirSync(lockPath);
-      acquired = true;
+      fs.mkdirSync(candidatePath);
+      fs.writeFileSync(path.join(candidatePath, 'owner'), ownerText, { encoding: 'utf8', flag: 'wx' });
     } catch (err) {
-      if (err?.code !== 'EEXIST') {
-        return fail('LEDGER_LOCK_FAILED', `无法获取账本写锁：${err.message}`);
-      }
+      try { fs.rmSync(candidatePath, { recursive: true, force: true }); } catch { /* 唯一候选目录，不影响其他持有者 */ }
+      return fail('LEDGER_LOCK_FAILED', `无法创建账本写锁：${err.message}`);
     }
-    if (acquired) {
-      try {
-        fs.writeFileSync(ownerPath, token, { encoding: 'utf8', flag: 'wx' });
-      } catch (err) {
-        try { fs.rmSync(lockPath, { recursive: true, force: true }); } catch { /* 交由下一次陈旧锁回收 */ }
-        return fail('LEDGER_LOCK_FAILED', `无法写入账本写锁：${err.message}`);
-      }
+    try {
+      fs.renameSync(candidatePath, lockPath);
       let released = false;
       return {
         ok: true,
         lockPath,
+        token,
+        pid: process.pid,
         release() {
           if (released) return { ok: true };
           released = true;
+          const releasePath = `${lockPath}.release-${token}`;
           try {
-            const current = fs.readFileSync(ownerPath, 'utf8');
-            if (current !== token) return { ok: true, lost: true };
-            fs.unlinkSync(ownerPath);
-            fs.rmdirSync(lockPath);
-            return { ok: true };
+            fs.renameSync(lockPath, releasePath);
           } catch (err) {
             if (err?.code === 'ENOENT') return { ok: true, lost: true };
             return fail('LEDGER_UNLOCK_FAILED', `释放账本写锁失败：${err.message}`);
           }
+          try {
+            const moved = fs.readFileSync(path.join(releasePath, 'owner'), 'utf8');
+            if (moved !== ownerText) {
+              try { fs.renameSync(releasePath, lockPath); } catch { /* 仅可能出现在外部篡改锁目录时 */ }
+              return { ok: true, lost: true };
+            }
+            fs.rmSync(releasePath, { recursive: true, force: true });
+            return { ok: true };
+          } catch (err) {
+            return fail('LEDGER_UNLOCK_FAILED', `释放账本写锁失败：${err.message}`);
+          }
         },
       };
-    }
-    let stale = false;
-    try {
-      const stat = fs.statSync(lockPath);
-      stale = Date.now() - stat.mtimeMs > staleMs;
     } catch (err) {
-      if (err?.code === 'ENOENT') continue;
+      try { fs.rmSync(candidatePath, { recursive: true, force: true }); } catch { /* 同上 */ }
+      // rename 失败通常表示固定锁路径已有持有者；后者可能在检查前刚好释放，故回到循环重试而不是判死。
+      lastPublishError = err;
     }
-    if (stale) {
-      const tombstone = `${lockPath}.stale-${process.pid}-${crypto.randomUUID()}`;
+
+    const existing = readLockOwner(lockPath);
+    if (existing && pidIsAlive(existing.pid) === false) {
+      const sentinel = `${lockPath}.dead-${existing.token}`;
       try {
-        fs.renameSync(lockPath, tombstone);
-        try { fs.rmSync(tombstone, { recursive: true, force: true }); } catch { /* 留下唯一墓碑，不阻塞新锁 */ }
+        fs.renameSync(lockPath, sentinel);
         continue;
       } catch (err) {
-        if (err?.code === 'ENOENT') continue;
+        if (err?.code === 'ENOENT' || fs.existsSync(sentinel)) continue;
       }
     }
     if (Date.now() - startedAt >= timeoutMs) {
+      if (lastPublishError && !readLockOwner(lockPath)) {
+        return fail('LEDGER_LOCK_FAILED', `无法发布账本写锁：${lastPublishError.message}`);
+      }
       return fail('LEDGER_LOCKED', `账本正被其他进程写入，等待 ${timeoutMs}ms 后仍未取得锁`);
     }
     Atomics.wait(lockSleep, 0, 0, pollMs);

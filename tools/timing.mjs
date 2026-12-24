@@ -278,7 +278,11 @@ export function main(argv) {
     return;
   }
 
-  const cwd = opts.cwd ? path.resolve(opts.cwd) : process.cwd();
+  if (opts.cwd !== null && opts.cwd.trim() === '') {
+    fail('USAGE_INVALID', '--cwd 需要非空目录', 2, opts.json);
+    return;
+  }
+  const cwd = opts.cwd !== null ? path.resolve(opts.cwd) : process.cwd();
   let root;
   try {
     assertGit(cwd);

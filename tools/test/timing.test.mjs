@@ -5,6 +5,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { pathToFileURL } from 'node:url';
 import { headSha, makeRepo, runCli, scriptPath, sh, writeFile } from './helpers.mjs';
 
 const TIMING = scriptPath('timing.mjs');
@@ -304,6 +305,8 @@ test('严格时间与账本格式：拒绝不存在日期，截断与坏编码�
     ['start', '--at', '2026-04-31T01:00:00+08:00'],
     ['start', '--at', '2026-12-24T24:00:00Z'],
     ['start', '--at', '2026-12-24T01:00:00+24:00'],
+    ['start', '--at', '9999-12-31T23:59:59-14:00'],
+    ['start', '--at', '0000-01-01T00:00:00+14:00'],
     ['log', '--kind', 'human_wait', '--start', '2026-04-31T01:00:00Z', '--end', '2026-04-31T01:01:00Z'],
     ['log', '--kind', 'human_wait', '--start', '2026-12-24T01:00:00Z', '--end', '2026-12-24T25:00:00Z'],
   ];
@@ -313,20 +316,25 @@ test('严格时间与账本格式：拒绝不存在日期，截断与坏编码�
     assert.equal(r.data.code, 'TIMESTAMP_INVALID', args.join(' '));
     assert.equal(fs.existsSync(ledgerPath(repo)), false, `失败后不应创建账本：${args.join(' ')}`);
   }
+  const edgeStart = timing(repo, ['start', '--card', 'R-011', '--phase', 'edge', '--at', '9999-12-31T23:59:59+14:00', '--json']);
+  assert.equal(edgeStart.status, 0, edgeStart.stderr);
+  assert.equal(edgeStart.data.record.at, '9999-12-31T09:59:59.000Z');
+  assert.equal(timing(repo, ['stop', '--card', 'R-011', '--phase', 'edge', '--at', '9999-12-31T10:00:00Z']).status, 0);
   const leap = timing(repo, ['start', '--card', 'R-011', '--phase', 'build', '--at', '2024-02-29T23:30:00-02:00', '--json']);
   assert.equal(leap.status, 0, leap.stderr);
   assert.equal(leap.data.record.at, '2024-03-01T01:30:00.000Z');
   assert.equal(timing(repo, ['stop', '--card', 'R-011', '--phase', 'build', '--at', '2024-03-01T01:40:00Z']).status, 0);
   assert.equal(report(repo).data.phases[0].wallMs, 600000);
+  assert.equal(report(repo).data.phases[1].wallMs, 1000);
 
   const base = fs.readFileSync(ledgerPath(repo), 'utf8');
-  assert.equal(base.split('\n').length, 3);
+  assert.equal(base.split('\n').length, 5);
   const noLf = base.replace(/\n$/, '');
   fs.writeFileSync(ledgerPath(repo), noLf);
   const noLfReport = report(repo);
   assert.equal(noLfReport.status, 1);
   assert.equal(noLfReport.data.code, 'LEDGER_CORRUPT');
-  assert.match(noLfReport.data.message, /第 2 行/);
+  assert.match(noLfReport.data.message, /第 4 行/);
   const noLfLog = timing(repo, ['log', '--card', 'R-011', '--phase', 'build', '--kind', 'tool_gate', '--start', '2024-03-01T01:31:00Z', '--end', '2024-03-01T01:32:00Z', '--json']);
   assert.equal(noLfLog.status, 1);
   assert.equal(noLfLog.data.code, 'LEDGER_CORRUPT');
@@ -337,7 +345,7 @@ test('严格时间与账本格式：拒绝不存在日期，截断与坏编码�
   const partialReport = report(repo);
   assert.equal(partialReport.status, 1);
   assert.equal(partialReport.data.code, 'LEDGER_CORRUPT');
-  assert.match(partialReport.data.message, /第 2 行/);
+  assert.match(partialReport.data.message, /第 4 行/);
   assert.equal(fs.readFileSync(ledgerPath(repo), 'utf8'), partial);
 
   const crlfRepo = makeRepo();
@@ -383,6 +391,14 @@ test('参数边界：合法双连字符值，缺值不吞 flag，JSON 模式解�
   assert.equal(missingLabel.status, 2);
   assert.equal(missingLabel.data.code, 'USAGE_INVALID');
   assert.equal(fs.readFileSync(ledgerPath(repo), 'utf8'), before);
+  for (const cwdArg of [['--cwd='], ['--cwd', '']]) {
+    const r = spawnSync(process.execPath, [TIMING, 'start', '--card', 'R-011', '--phase', 'empty-cwd', '--at', '2026-12-24T04:00:00Z', '--json', ...cwdArg], { cwd: repo, encoding: 'utf8' });
+    assert.equal(r.status, 2, `${cwdArg.join(' ')} -> ${r.status} ${r.stderr}`);
+    const data = JSON.parse(r.stdout);
+    assert.equal(data.ok, false);
+    assert.equal(data.code, 'USAGE_INVALID');
+    assert.equal(fs.readFileSync(ledgerPath(repo), 'utf8'), before);
+  }
   const explicitLabel = timing(repo, ['log', '--card', 'R-011', '--phase', 'build--qa', '--kind', 'human_wait', '--id', 'evt-2', '--start', '2026-12-24T01:03:00Z', '--end', '2026-12-24T01:04:00Z', '--label=--json', '--json']);
   assert.equal(explicitLabel.status, 0, explicitLabel.stderr);
   assert.equal(explicitLabel.data.record.label, '--json');
@@ -401,21 +417,25 @@ test('参数边界：合法双连字符值，缺值不吞 flag，JSON 模式解�
   }
 });
 
-test('并发写互斥：等待释放后串行落账，同 id 幂等与同卡单开保持成立', async () => {
+test('并发写互斥：存活持有者不被夺锁，崩溃锁可回收，并发保持幂等与单开', async () => {
   const repo = makeRepo();
   const { acquireLedgerLock } = await import('../lib/timing.mjs');
-  const held = acquireLedgerLock(repo, { timeoutMs: 1000, staleMs: 10000 });
+  const held = acquireLedgerLock(repo, { timeoutMs: 1000 });
   assert.equal(held.ok, true);
   try {
-    const contended = acquireLedgerLock(repo, { timeoutMs: 80, staleMs: 10000, pollMs: 5 });
+    const old = new Date(Date.now() - 120000);
+    fs.utimesSync(held.lockPath, old, old);
+    const contended = acquireLedgerLock(repo, { timeoutMs: 80, pollMs: 5 });
     assert.equal(contended.ok, false);
     assert.equal(contended.code, 'LEDGER_LOCKED');
+    assert.equal(fs.existsSync(held.lockPath), true, '活跃慢持有者的锁不得因时间被回收');
+    assert.equal(JSON.parse(fs.readFileSync(path.join(held.lockPath, 'owner'), 'utf8')).token, held.token);
     let settled = 0;
     const args = ['log', '--card', 'R-011', '--phase', 'build', '--kind', 'human_wait', '--id', 'same-event', '--start', '2026-12-24T01:01:00Z', '--end', '2026-12-24T01:02:00Z', '--json', '--cwd', repo];
     const pending = Array.from({ length: 6 }, () => runCliAsync(TIMING, args).then((r) => { settled += 1; return r; }));
     await delay(250);
     assert.equal(settled, 0, '持有锁时其他写入进程应等待');
-    held.release();
+    assert.deepEqual(held.release(), { ok: true });
     const results = await Promise.all(pending);
     for (const r of results) {
       assert.equal(r.status, 0, r.stderr);
@@ -427,8 +447,9 @@ test('并发写互斥：等待释放后串行落账，同 id 幂等与同卡单�
   } finally {
     held.release();
   }
+  assert.equal(fs.existsSync(held.lockPath), false);
 
-  const heldStart = acquireLedgerLock(repo, { timeoutMs: 1000, staleMs: 10000 });
+  const heldStart = acquireLedgerLock(repo, { timeoutMs: 1000 });
   assert.equal(heldStart.ok, true);
   try {
     const startArgs = ['start', '--card', 'R-011', '--phase', 'build', '--at', '2026-12-24T02:00:00Z', '--json', '--cwd', repo];
@@ -451,13 +472,31 @@ test('并发写互斥：等待释放后串行落账，同 id 幂等与同卡单�
     heldStart.release();
   }
 
-  const abandoned = acquireLedgerLock(repo, { timeoutMs: 1000, staleMs: 10000 });
-  assert.equal(abandoned.ok, true);
-  await delay(20);
-  const reclaimed = acquireLedgerLock(repo, { timeoutMs: 1000, staleMs: 5, pollMs: 5 });
-  assert.equal(reclaimed.ok, true);
-  assert.equal(abandoned.release().lost, true);
-  assert.equal(fs.existsSync(reclaimed.lockPath), true, '旧持有者不得误删新锁');
-  assert.equal(reclaimed.release().ok, true);
-  assert.equal(fs.existsSync(reclaimed.lockPath), false);
+  // 崩溃夹具：独立子进程取锁后不释放直接退出，随后多个普通 CLI 并发写入。
+  const helper = [
+    `import { acquireLedgerLock } from ${JSON.stringify(pathToFileURL(scriptPath('lib/timing.mjs')).href)};`,
+    'const lock = acquireLedgerLock(process.argv[1], { timeoutMs: 2000 });',
+    'if (!lock.ok) { process.stderr.write(lock.message); process.exit(9); }',
+    'process.stdout.write(JSON.stringify({ lockPath: lock.lockPath, token: lock.token, pid: lock.pid }));',
+  ].join(' ');
+  const crashed = spawnSync(process.execPath, ['--input-type=module', '-e', helper, repo], { encoding: 'utf8' });
+  assert.equal(crashed.status, 0, crashed.stderr);
+  const deadOwner = JSON.parse(crashed.stdout);
+  assert.equal(fs.existsSync(deadOwner.lockPath), true);
+  assert.throws(() => process.kill(deadOwner.pid, 0), (err) => err.code === 'ESRCH');
+  const crashArgs = ['log', '--card', 'R-011', '--phase', 'build', '--kind', 'tool_gate', '--id', 'after-crash', '--start', '2026-12-24T02:01:00Z', '--end', '2026-12-24T02:02:00Z', '--json', '--cwd', repo];
+  const recovered = await Promise.all(Array.from({ length: 6 }, () => runCliAsync(TIMING, crashArgs)));
+  for (const r of recovered) assert.equal(r.status, 0, r.stderr || r.stdout);
+  const codes = recovered.map((r) => JSON.parse(r.stdout).code);
+  assert.equal(codes.filter((code) => code === 'OK').length, 1);
+  assert.equal(codes.filter((code) => code === 'NOOP').length, 5);
+  const lines = ledgerLines(repo);
+  assert.equal(lines.length, 3);
+  assert.equal(lines.filter((record) => record.id === 'after-crash').length, 1);
+  assert.equal(report(repo).status, 0);
+  assert.equal(fs.existsSync(deadOwner.lockPath), false, '回收后锁目录应已让位给新持有者并最终释放');
+  const sentinel = `${deadOwner.lockPath}.dead-${deadOwner.token}`;
+  assert.equal(fs.existsSync(sentinel), true, '死锁墓碑应保留为按代次防 ABA 的哨兵');
+  assert.equal(spawnSync(process.execPath, [TIMING, 'log', '--card', 'R-011', '--phase', 'build', '--kind', 'tool_gate', '--id', 'after-crash', '--start', '2026-12-24T02:01:00Z', '--end', '2026-12-24T02:02:00Z', '--json', '--cwd', repo], { encoding: 'utf8' }).status, 0);
+  fs.rmSync(sentinel, { recursive: true, force: true });
 });
