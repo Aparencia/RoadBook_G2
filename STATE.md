@@ -12,12 +12,12 @@
 
 - 当前需求：无（R-011 已发布）
 - 下一步：待意图（建议下一版 v0.12.0 稳定可复用工具层，先经意图澄清立单；DSH 原生接入继续暂缓）
-- 版本：v0.11.0（2026-12-25 发布，tag 指向本笔）
-- 锚点：v0.11.0（2026-12-25 发布，tag 指向本笔）
+- 版本：v0.11.0（2026-12-25 发布，tag 指向 76b674b）
+- 锚点：v0.11.0（2026-12-25 发布，tag 指向 76b674b）
 
 ## 记录区（agent）
 
-- 圈状态：R-011 released（四轮独立复审通过 must-fix 0 / should 0 / nit 1 可选 N3；M1–M5、S1–S6、N1/N2 全部关闭；用户 2026-12-25「放行本地并同步远程」明确放行 v0.11.0；发布后证据见 R-011.10）
+- 圈状态：R-011 released（四轮独立复审通过 must-fix 0 / should 0 / nit 1 可选 N3；M1–M5、S1–S6、N1/N2 全部关闭；R-011.10 发布后证据：干净 tag 副本与发布头 gate 均 tests 170/170、receipts 117/117，release check 七项全绿，归档 11 条全绿，回滚树等 v0.10.0；远程 main/docs-archive/tag 与 GitHub Release v0.11.0 同步；用户 2026-12-25「放行本地并同步远程」明确放行）
 - 工作树：干净（本笔提交后）
 - 已发布版本：11（v0.1.0、v0.2.0、v0.3.0、v0.4.0、v0.5.0、v0.6.0、v0.7.0、v0.8.0、v0.9.0、v0.10.0、v0.11.0）
 - 骨架改动（自 v0.1.0 起）：3（R-006 改 PROCESS.md 入口指引一处；R-007、R-008 零改动；R-009 改 AGENTS.md §6 边界一条，用户批准、独立一笔 R-009.4；R-010 仅按批准改 PROCESS.md 发布清点六→七并同步 5-1 卡，独立一笔 R-010.5，未改 AGENTS/gate/回执 schema；R-011 零改动，未改 AGENTS/PROCESS/cards/gate/回执 schema/旧工具/插件/归档格式）
@@ -33,7 +33,9 @@
   8. 发布后证据（R-009.12）：干净 worktree 取自 tag `v0.9.0`（HEAD 06b41f6），gate 退出 0（tests 132/132、receipts 96/96，耗时 363.3s）；发布头 `06b41f6` 在 main 复跑同样 132/132、96/96（耗时 347.7s）；回滚演练 `git revert --no-commit v0.8.0..v0.9.0` exit 0，31 个文件，索引树 `cfd4bd98` 等于 `v0.8.0` 树，重置后干净；bundle `.git/backups/roadbook-2g-v0.9.0.bundle`（verify 通过、完整历史，含 12 refs：2 分支 + 9 个 tag + HEAD，本地非异地）；release check 六项全绿（tag/process/changelog/review-head/state/bundle，审查头守卫基线 c61a703..v0.9.0：0 code paths）；`flow --card R-009` 判「已交付」、missing 为空；真机插件三行最终 enabled:true、fiberPhase:active。
   9. 发布后证据（R-010.11）：干净 worktree 取自 tag `v0.10.0`（HEAD `7bbe459`），gate 退出 0（tests 159/159、receipts 107/107，耗时 471.3s）；发布头 `7bbe459` 在 main 复跑同样 159/159、107/107（耗时 449.1s）；回滚演练 `git revert --no-commit v0.9.0..v0.10.0` exit 0，17 个文件，索引树 `7007f162` 等于 `v0.9.0` 树，重置后干净、`docs-archive` 仍为 `3b25f2b5`；bundle `.git/backups/roadbook-2g-v0.10.0.bundle`（verify 通过、完整历史，含 14 refs：3 分支 + 10 个 tag + HEAD，含 `refs/heads/docs-archive` 与 `Docs-Commit`，本地非异地）；`release check --bundle` 七项全绿（tag/process/changelog/review-head/archive/state/bundle，审查头 `24167ea..v0.10.0`：0 code paths）；`archive verify --all` 10 条全绿（28.8s）；`flow --card R-010` 判「已交付」、missing 为空、archive docsCommit `3b25f2b5`。归档分支与主分支无共同历史，源仅为本地 bundle 备份，不是异地副本。
   10. R-011 审查残余 N3（可选非阻断，已入 IDEAS，用户放行发布时知情）：进程在 `.tmp-choosing.<token>`/`.tmp-ticket.<token>` 写完、rename 发布前被硬杀会留下隐藏 Temp 文件，之后空队列目录因非空无法 rmdir；不影响互斥、账本或仓库，正常异常捕获会清理，后续可加安全 GC。R-011 另外保留 DSH 非目标：不接宿主日志/插件/goal/自动化，agent_active/human_wait 只接受显式 log 或未来适配器写同格式。
+  11. 发布后证据（R-011.10）：干净 worktree 取自 tag `v0.11.0`（HEAD `76b674b`），gate 退出 0（tests 170/170、receipts 117/117，耗时 268.1s）；发布头 `76b674b` 在 main 复跑同样 170/170、117/117（耗时 269.9s）；回滚演练 `git revert --no-commit v0.10.0..v0.11.0` exit 0，9 个文件，索引树 `73d5f2b1` 等于 `v0.10.0` 树，重置后干净、`docs-archive` 仍为 `10c515ce`；bundle `.git/backups/roadbook-2g-v0.11.0.bundle`（verify 通过、完整历史，含 18 refs：3 本地分支 + 3 远程跟踪 + 11 tag + HEAD，含 `refs/heads/docs-archive` 与 `Docs-Commit`，本地非异地）；`release check --bundle` 七项全绿（tag/process/changelog/review-head/archive/state/bundle，审查头 `173b007..v0.11.0`：0 code paths）；`archive verify --all` 11 条全绿（22.6s）；`flow --card R-011` 判「已交付」、missing 为空、archive docsCommit `10c515ce`；远程同步：发布头 `76b674b`、docs-archive `10c515ce`、tag `v0.11.0` 已推送；GitHub Release `v0.11.0` 正式、非 draft、Latest，正文与本地 CHANGELOG 0.11.0 节逐字一致（5245 字符）。归档分支与主分支无共同历史，源仅为本地 bundle 备份，不是异地副本。
 - 最近完成：
+  - 2026-12-25 · R-011.10：发布后证据——干净 tag 副本与发布头 gate 均 tests 170/170、receipts 117/117（268.1s / 269.9s）；回滚演练 9 文件且树等于 v0.10.0，重置后干净、归档 ref 保留；bundle verify 完整历史 18 refs（含本地 docs-archive、tag v0.11.0 与 Docs-Commit）；release check 七项全绿；archive verify --all 11 条全绿；flow R-011 已交付、archive docsCommit 10c515ce；远程 main/docs-archive/tag 已同步，GitHub Release v0.11.0 Latest，正文逐字一致。版本/锚点按用户「放行本地并同步远程」落笔至 76b674b。
   - 2026-12-25 · R-011.9：发布整合 v0.11.0——先归档 R-011 定稿（源 4b23d03，Docs-Commit 10c515ce35dace1a7cbed7f76d0d7bc7f66b2e5c）再写 CHANGELOG/README/IDEAS/STATE 并清点删除主分支 docs/specs/R-011.md、docs/reviews/R-011.md；决策区按用户「放行本地并同步远程」落笔版本/锚点/下一步；tag 与发布后证据见 R-011.10。
   - 2026-12-25 · R-011.8：第四轮独立复审通过（reviewer-r011，must-fix 0 / should 0 / nit 1 可选 N3）；M5 同类交错、choosing 窗口、同号平局、后来者取更大号、死登记回收、PID 复用保守等待、默认 35s 超时、40 路同 id/start、640 次带临界区标记零重叠均通过；审查单四轮全文入库，README/IDEAS/STATE 记录区同步为 reviewed 待放行；裁决区未改。
   - 2026-12-24 · R-011.7：第三轮复审 M5 修复——写锁从固定锁目录/PID 快照回收改为 Lamport bakery 排队：系统 Temp 仓库专属 `.queue` 下每参与者原子发布唯一 `choosing.<token>` 与 `ticket.<token>`（number=max活票据+1，token破同号），等所有存活 choosing 消失且无更小 (number,token) 才进入；只删除自己的登记，死亡（仅 ESRCH）登记忽略并按唯一 token 文件清理，无固定槽位/墓碑/跨代改名。第三轮新增 M5 的旧实现冻结快照不再可能误删新参与者；文档改为排队协议；定向 11/11、20 路同 id 与 20 路 start 压测通过、Temp 残留 0；总测试仍 170。
