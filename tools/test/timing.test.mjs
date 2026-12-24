@@ -424,12 +424,16 @@ test('并发写互斥：存活持有者不被夺锁，崩溃锁可回收，并�
   assert.equal(held.ok, true);
   try {
     const old = new Date(Date.now() - 120000);
-    fs.utimesSync(held.lockPath, old, old);
+    fs.utimesSync(held.lockRoot, old, old);
     const contended = acquireLedgerLock(repo, { timeoutMs: 80, pollMs: 5 });
     assert.equal(contended.ok, false);
     assert.equal(contended.code, 'LEDGER_LOCKED');
-    assert.equal(fs.existsSync(held.lockPath), true, '活跃慢持有者的锁不得因时间被回收');
-    assert.equal(JSON.parse(fs.readFileSync(path.join(held.lockPath, 'owner'), 'utf8')).token, held.token);
+    const heldTicket = path.join(held.lockRoot, `ticket.${held.token}`);
+    assert.equal(JSON.parse(fs.readFileSync(heldTicket, 'utf8')).token, held.token);
+    assert.equal(fs.existsSync(path.join(held.lockRoot, `choosing.${held.token}`)), false);
+    for (const name of fs.readdirSync(held.lockRoot)) {
+      assert.ok(name === `ticket.${held.token}`, `超时竞争者只应清理自己的登记：${name}`);
+    }
     let settled = 0;
     const args = ['log', '--card', 'R-011', '--phase', 'build', '--kind', 'human_wait', '--id', 'same-event', '--start', '2026-12-24T01:01:00Z', '--end', '2026-12-24T01:02:00Z', '--json', '--cwd', repo];
     const pending = Array.from({ length: 6 }, () => runCliAsync(TIMING, args).then((r) => { settled += 1; return r; }));
@@ -447,7 +451,7 @@ test('并发写互斥：存活持有者不被夺锁，崩溃锁可回收，并�
   } finally {
     held.release();
   }
-  assert.equal(fs.existsSync(held.lockPath), false);
+  assert.equal(fs.existsSync(held.lockRoot), false);
 
   const heldStart = acquireLedgerLock(repo, { timeoutMs: 1000 });
   assert.equal(heldStart.ok, true);
@@ -471,18 +475,19 @@ test('并发写互斥：存活持有者不被夺锁，崩溃锁可回收，并�
   } finally {
     heldStart.release();
   }
+  assert.equal(fs.existsSync(heldStart.lockRoot), false);
 
   // 崩溃夹具：独立子进程取锁后不释放直接退出，随后多个普通 CLI 并发写入。
   const helper = [
     `import { acquireLedgerLock } from ${JSON.stringify(pathToFileURL(scriptPath('lib/timing.mjs')).href)};`,
     'const lock = acquireLedgerLock(process.argv[1], { timeoutMs: 2000 });',
     'if (!lock.ok) { process.stderr.write(lock.message); process.exit(9); }',
-    'process.stdout.write(JSON.stringify({ lockPath: lock.lockPath, token: lock.token, pid: lock.pid }));',
+    'process.stdout.write(JSON.stringify({ lockRoot: lock.lockRoot, token: lock.token, pid: lock.pid }));',
   ].join(' ');
   const crashed = spawnSync(process.execPath, ['--input-type=module', '-e', helper, repo], { encoding: 'utf8' });
   assert.equal(crashed.status, 0, crashed.stderr);
   const deadOwner = JSON.parse(crashed.stdout);
-  assert.equal(fs.existsSync(deadOwner.lockPath), true);
+  assert.equal(fs.existsSync(path.join(deadOwner.lockRoot, `ticket.${deadOwner.token}`)), true);
   assert.throws(() => process.kill(deadOwner.pid, 0), (err) => err.code === 'ESRCH');
   const crashArgs = ['log', '--card', 'R-011', '--phase', 'build', '--kind', 'tool_gate', '--id', 'after-crash', '--start', '2026-12-24T02:01:00Z', '--end', '2026-12-24T02:02:00Z', '--json', '--cwd', repo];
   const recovered = await Promise.all(Array.from({ length: 6 }, () => runCliAsync(TIMING, crashArgs)));
@@ -494,9 +499,6 @@ test('并发写互斥：存活持有者不被夺锁，崩溃锁可回收，并�
   assert.equal(lines.length, 3);
   assert.equal(lines.filter((record) => record.id === 'after-crash').length, 1);
   assert.equal(report(repo).status, 0);
-  assert.equal(fs.existsSync(deadOwner.lockPath), false, '回收后锁目录应已让位给新持有者并最终释放');
-  const sentinel = `${deadOwner.lockPath}.dead-${deadOwner.token}`;
-  assert.equal(fs.existsSync(sentinel), true, '死锁墓碑应保留为按代次防 ABA 的哨兵');
+  assert.equal(fs.existsSync(deadOwner.lockRoot), false, '死票据被忽略并清理，全部释放后临时队列目录不应残留');
   assert.equal(spawnSync(process.execPath, [TIMING, 'log', '--card', 'R-011', '--phase', 'build', '--kind', 'tool_gate', '--id', 'after-crash', '--start', '2026-12-24T02:01:00Z', '--end', '2026-12-24T02:02:00Z', '--json', '--cwd', repo], { encoding: 'utf8' }).status, 0);
-  fs.rmSync(sentinel, { recursive: true, force: true });
 });
