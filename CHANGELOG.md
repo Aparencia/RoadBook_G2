@@ -1,5 +1,45 @@
 # CHANGELOG
 
+## [0.11.0] - 2026-12-25
+
+第十一圈：分段计时账本——新增宿主中立的只追加账本 `docs/timing/ledger.jsonl` 与 `tools/timing.mjs`，用 `start / stop / log / exec / report` 把阶段墙钟、代理活跃、人等待、工具/门禁分开记。没有来源的时间保持 `null` / `unknown`，不补零、不猜测；`exec` 真实测量命令并保留子进程退出码。R-011 自用账本记录了一次真实 `build` 与经 `timing exec` 包装的全量 `gate`，代理活跃/人等待如实未知。本版不接 DSH，不改 `AGENTS.md`、`PROCESS.md`、`cards/`、`gate`、回执 schema、`flow`/`trace`/`archive`/`release`、插件或 `docs-archive` 格式；骨架改动仍为 3，既有 159 条测试零改动，新增 `timing.test.mjs` 11 条，共 170 条。
+
+### 新增
+
+- `tools/timing.mjs` + `tools/lib/timing.mjs`：五命令与严格契约。账本固定 UTF-8、LF、每行一个 JSON，只追加；读/写前严格原始字节校验与整本语义校验，畸形、截断/缺末尾 LF、CRLF、非法 UTF-8、重复 id、无匹配 `phase_end` 均 `LEDGER_CORRUPT` 并带行号，不跳过、不覆盖。时间必须是带时区且日历真实存在的 ISO 8601（含闰年/小月/偏移边界），规范化为 UTC 毫秒；归一化后越出四位年 `0000–9999` 拒绝且不落账。`log --id` 同 id 同规范化记录为 `NOOP`，异内容 `ID_CONFLICT`；自动 id 用 `crypto.randomUUID()` 并对照既有记录查重。`--json` 的解析期与业务失败统一一行 `{ok:false,code,message}`；独立值以 `--` 开头需 `--flag=value`，显式空/空白 `--cwd` 退出 2，不回退误写调用者目录。
+- 四类时间派生：`wallMs` 是已闭合阶段窗口并集（续做多次 start/stop 相加）；`agentActiveMs`/`humanWaitMs`/`toolGateMs` 各自先合并重叠/相接区间，再裁剪到该卡该阶段的闭合墙钟窗口。同 kind 无记录为 `null` 并进入 `unknown`；有记录但全在窗外为 `0` 且不算 unknown；无任何闭合窗口则四类全 `null`、unknown 全四类（即使有打开阶段）。报告字段顺序固定 `phase/wallMs/agentActiveMs/humanWaitMs/toolGateMs/unknown/open/openSince`，phases 按 slug 字典序；多卡隔离，文本与 JSON 同值，缺来源显示“未知”。
+- `exec -- <command> [args...]`：`spawnSync` 直接传数组、不经 shell、继承标准流；记录真实起止 `tool_gate` 区间（`source:"timing:exec"`、可选 label、exitCode），0–255 子进程退出码原样返回；启动失败/信号在落账后退出 2，落账失败优先退出 1。即使子进程非零也先记账；`agent_active`/`human_wait` 本版只接受显式 `log`，不自动推断。
+- 本机跨进程写互斥：系统临时目录仓库专属 `.queue` 中按 Lamport bakery 使用每参与者随机 token 的不可变 `choosing.<token>` / `ticket.<token>` 登记，原子改名发布；只在所有存活 choosing 撤下且没有更小 `(number, token)` 存活票据时进入临界区。只删除自己的登记；仅 `process.kill(pid,0)` 明确 `ESRCH` 的死亡登记被忽略/清理，存活或判不了永不按等待时长夺锁；超时/失败只撤自己的登记并退出 `LEDGER_LOCKED`/`LEDGER_LOCK_FAILED`。`start/stop/log` 整个“读—校验—追加”持锁，`exec` 只在子进程结束后的落账段持锁，`report` 不取锁不改文件；不在仓库内创建锁文件，仓库内仍只追加账本。
+- `docs/timing/ledger.jsonl`：R-011 自身真实自用证据（3 行，已随 R-011.4 入库）：`build` 2026-12-24T05:53:04.376Z→06:01:02.522Z 墙钟 478146ms；其中 `timing exec` 包装的真实全量 gate 区间 471021ms、`exitCode:0`；`agentActiveMs`/`humanWaitMs` 无来源为 `null`/unknown，未人工编造。`report --card R-011 --json` 可复跑。
+- `design/timing.md`：命令、记录 schema、规范化/错误码、四类时间并集裁剪与未知语义、只追加/严格编码、bakery 锁协议、exec 边界、DFD 与阶段状态图；`tools/test/timing.test.mjs` 11 条真实临时仓库契约（旧 8 条群组 + 严格时间/格式、参数与 JSON 边界、并发/崩溃登记三组扩展到 11），覆盖正反控、非零退出码、真测量、幂等/冲突、损坏定位、只追加/只读、存活慢持有者不夺锁、超时竞争者只清自己、真实退出登记清理和并发单开/幂等。
+
+### 变更
+
+- `README.md`：状态升到 v0.11.0 已发布、自检 170 条；新增“分段计时账本（R-011）”五命令、未知与窗外口径、并发排队锁、JSON 信封、空 cwd 与 DSH 非目标；设计目录补 `design/timing.md`。
+- `IDEAS.md`：分段计时账本 active → done（v0.11.0）；保留 v0.12.0 稳定可复用工具层、v0.13.0 编译知识页/配方候选，并入池 N3 临时残留 GC 小修。
+- `STATE.md` 发布收尾：当前需求无、下一步待意图（建议下一版 v0.12.0 稳定可复用工具层，先经意图澄清立单；DSH 原生接入继续暂缓）；版本/锚点 v0.11.0；已发布版本 10→11；骨架改动仍 3（R-011 零改动）；未决保留旧项并记录 N3 可选残余与发布后证据。需求单/审查单定稿先归档 `docs-archive:R-011`，主分支过程文档随本发布提交按清点删除。
+- 用卡记录与卡改变了什么决定（R-011）：
+  - `2-1 需求澄清` + `2-2 需求范围`：把“耗时说不清”收敛成五命令、只追加账本、四类时间与八条可执行验收；明确不接 DSH、不做门禁/UI/预算/补算历史。用户「批准 R-011，按单建设」后进入建设。
+  - `4-1 分批编码`：先写临时仓库契约并见真红，再实现核心/入口与真实自用 `exec gate`；旧 159 条测试零改动，新增 8 条起。用真实自用报告检验“未知不补零”，未为凑满四类编造时间。
+  - `4-2 代码审查`：独立 `reviewer-r011` 四轮只读复检（详见下）；审查从协议边界挖出真实缺陷，四轮后 must-fix/should 清零，仅余可选 N3；未降低判据或改门禁/旧测试。
+  - `5-1 归档`：定稿需求单/审查单由 `archive.mjs export` 以源 `4b23d03` 追加到 `docs-archive`（docsCommit `10c515ce35dace1a7cbed7f76d0d7bc7f66b2e5c`，父 `3b25f2b5`，R-011 两文件逐字节校验）；tag 注解绑定发布提交全哈希、`Docs-Commit`、回滚命令与用户放行原话。
+- 图示取舍（R-011）：需求单与 `design/timing.md` 留存数据流图与阶段开关状态图；未画 ER（无数据库/表）、类图/对象图（无类层次）、部署图（本机 Node+仓库文件，无服务拓扑）；未引入渲染器，不声称视觉渲染验证。
+
+### 审查
+
+- `reviewer-r011` 四轮独立只读复检，四轮报告全文保留于归档 `docs-archive:R-011/review.md`：
+  1. 首轮 @`1c976a1`：不通过 must-fix 2 / should 4 / nit 2。M1 缺末尾 LF 截断报 `LEDGER_CORRUPT` 却不带行号；M2 `Date.parse` 把不存在日期（2 月 30 日等）悄悄滚到别的日期并落账。S1 参数值含 `--` 误判/吞 flag；S2 `--json` 解析期错误非 JSON；S3 宽松接受 CRLF/非法 UTF-8；S4 读—校验—追加无并发互斥；N1 自动 id 未查重；N2 IDEAS/STATE 记录滞后。R-011.5（`e23b1a9`）修严格日历/截断行号/UTF-8 LF/参数与 JSON 信封/自动 id 查重，并初版加锁；新增 3 条回归，旧实现 8/11 红、新 11/11 绿。
+  2. 二轮 @`e23b1a9`：M1/M2/S1–S3/N1/N2 关闭；初版锁被指出 M3（仅按 mtime 30s 判陈旧，会夺活跃慢持有者锁）与 M4（查后按路径删/改名可误删新锁），并留 S5 四位年经偏移归一化溢出、S6 显式空 `--cwd` 回退误写。R-011.6（`f8627b0`）改 PID 存活判据+按代次墓碑/私有化释放并修 S5/S6，在旧副本上 8/11 红、新 11/11 绿。
+  3. 三轮 @`f8627b0`：M3/M4/S5/S6 关闭；新 M5——等待者凭旧 owner 快照，在旧持有者正常释放并退出、新持有者接管后迟到，会按固定路径把新锁搬走。R-011.7（`173b007`）彻底移除固定锁槽/墓碑/跨代回收，改 Lamport bakery 唯一不可变 choosing/ticket 登记排队；只删自己的登记，死亡登记按唯一 token 清理，无 ABA。
+  4. 四轮 @`173b007`：**通过，must-fix 0 / should 0 / nit 1（可选 N3）**。M1–M5、S1–S6、N1/N2 全部关闭；实跑旧快照同类交错、choosing 窗口、同号 token 平局、后来者取更大号、SIGKILL 死登记回收、PID 复用保守等待、默认 35s 超时 `LEDGER_LOCKED`、40 路同 id（1 OK+39 NOOP）、40 路同 start（1 OK+39 `PHASE_ALREADY_OPEN`）、30 路唯一 id、8 进程×80 次带标记临界区零重叠、参考模型 1500×3 零差异与变异红检均通过。N3 仅为进程在 `.tmp-*` 写完、rename 发布前被硬杀会留下隐藏系统 Temp 文件使空队列目录暂留，不影响互斥/账本/仓库，列为可选后续 GC（已入 IDEAS/STATE）。
+- 审查定稿经 R-011.8（`4b23d03`）入库；最终候选 HEAD 全量 `gate`：tests 170/170、receipts 116/116、exit 0、274s；真实账本全程未改写。
+
+### 回滚
+
+- 从 v0.11.0 回到 v0.10.0：`git revert --no-commit v0.10.0..v0.11.0`，检查后提交。
+- 只读回看：`git checkout v0.10.0`。
+- 发布提交见 tag `v0.11.0` 注解（含发布提交全哈希、回滚命令与 `Docs-Commit`）；归档分支 `docs-archive` 与其历史不由 git revert 删除，回退代码后归档与计时账本证据仍可按 tag 查看；发布备份 `.git/backups/roadbook-2g-v0.11.0.bundle` 应包含 `refs/heads/docs-archive`。回退后确认工作树干净、归档 ref 保留。R-011 未改判据、回执 schema 或流程卡，无需额外规则回退。
+
 ## [0.10.0] - 2026-12-24
 
 第十圈：归档分支与可追溯发布——定稿过程文档在发布前写入独立孤儿分支 `docs-archive`，主分支继续只保留运行真值与长期知识；R-001–R-009 已回填，R-010 定稿归档为第 10 条，`v0.10.0` 起注解 tag 用 `Docs-Commit` 绑定归档提交。R-010.5 按红线单独一笔把 `PROCESS.md` 发布清点从六条改为七条（归档先行、先归档后删过程文档）；`AGENTS.md`、`gate`、回执 schema 与插件未改。原有 132 条测试零改动，新增 27 条（`archive.test.mjs` 20 + `archive-integration.test.mjs` 7），总 159 条。
