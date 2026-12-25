@@ -117,13 +117,13 @@ node tools/diagram.mjs --stage 审查 --json
 
 ## 本机 DSH 插件（R-009）
 
-`plugin/roadbook-2g/` 是 RoadBook 2G 的自用、私有、零第三方运行时依赖 DSH bundle（运行 DSH `0.3.0-rc.4`，desktop profile 真实安装）。三行独立启用/停用：
+`plugin/roadbook-2g/` 是 RoadBook 2G 的自用、私有、零第三方运行时依赖 DSH bundle（`0.1.1`，运行 DSH `0.4.0-alpha.1`，desktop profile 真实安装）。三行独立启用/停用：
 
 - `roadbook-2g`（核心）：注册运行时 skill `roadbook`；在所有 git 项目的开发意图会话中自动加载核心工作法、保留用户原话；每轮贡献 ≤300 字符 `[roadbook-2g]` 常驻微提示；按模型可见面去重、压缩 shadow 后重注；子代理默认不注入。
 - `roadbook-2g-clarify`（可选）：仅注册 `roadbook-clarify` skill，把 R-008 的三档、提问预算、四包按需选用、`## 澄清` 与硬条件带入技能目录。
 - `roadbook-2g-diagram`（可选）：仅注册 `roadbook-diagram` skill，把 R-007 的先选图、六类阶段、`## 图示`/不画理由带入技能目录。
 
-它只读并只注入指导：不拦截/改写工具、不新增工具、不写目标项目、不建遥测或独立常驻服务；不把仓库的 gate/回执工具复制到其他项目。安装/停止/卸载、配置与详细口径见 [插件 README](<plugin/roadbook-2g/README.md>) 与 [本机 DSH 插件设计](<design/plugin.md>)。真机已验证三行 active、关闭可选行后对应 skill 从宿主目录消失而核心与微提示保留、重新启用恢复；核心按宿主 `workingDirectory` 当前目录投影判定，注入消息与宿主 `renderSkillContent` 同形，原生 `skill` 工具载入后的 `tool/result` 固定标记也算可见去重，ASCII 关键词按 token 边界匹配。`agent/pre-step` 的模型注入由离线契约验证，真机新会话效果尚待人确认，不冒称已实测。
+它只读并只注入指导：不拦截/改写工具、不新增工具、不写目标项目、不建遥测或独立常驻服务；不把仓库的 gate/回执工具复制到其他项目。安装/停止/卸载、配置与详细口径见 [插件 README](<plugin/roadbook-2g/README.md>) 与 [本机 DSH 插件设计](<design/plugin.md>)。真机已验证三行 active、关闭可选行后对应 skill 从宿主目录消失而核心与微提示保留、重新启用恢复；核心按宿主 `workingDirectory` 当前目录投影判定，注入消息与宿主 `renderSkillContent` 同形，原生 `skill` 工具载入后的 `tool/result` 固定标记也算可见去重，ASCII 关键词按 token 边界匹配。2026-12-25 适配 DSH `0.4.0-alpha.1`（`0.1.1`，仅升 `engines.dsh` 到 `^0.4.0-alpha.1`）：`set_bundle` 重组合返回 `applied`/`warnings:[]`，三行恢复 `enabled:true, fiberPhase:"active"`，三份 skill 与 `[roadbook-2g]` 微提示在宿主会话中重新出现。`agent/pre-step` 的模型注入由离线契约验证，真机新会话效果尚待人确认，不冒称已实测。
 
 ## 发布检查
 

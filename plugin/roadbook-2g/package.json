@@ -1,12 +1,12 @@
 {
   "name": "roadbook-2g",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "RoadBook 2G core workflow and optional requirement-clarification/diagram skills for a local DSH profile.",
   "private": true,
   "type": "module",
   "license": "UNLICENSED",
   "engines": {
-    "dsh": "^0.3.0-rc.4",
+    "dsh": "^0.4.0-alpha.1",
     "node": ">=22.0.0"
   },
   "exports": {

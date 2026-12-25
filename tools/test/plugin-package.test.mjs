@@ -18,7 +18,7 @@ test('R-009 bundle：package.json 是私有纯 ESM 本地包，无第三方依�
   assert.equal(pkg.type, 'module');
   assert.match(pkg.version, /^\d+\.\d+\.\d+$/);
   assert.equal(pkg.dsh?.bundle?.patch, './cordis.patch.yml');
-  assert.equal(pkg.engines?.dsh, '^0.3.0-rc.4');
+  assert.equal(pkg.engines?.dsh, '^0.4.0-alpha.1');
   assert.equal(pkg.dependencies, undefined);
   assert.equal(pkg.devDependencies, undefined);
   assert.equal(pkg.scripts, undefined);

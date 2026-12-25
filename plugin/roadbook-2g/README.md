@@ -1,6 +1,6 @@
 # roadbook-2g · RoadBook 2G 本机 DSH 插件
 
-本目录是一个**自用、私有、纯 Node ESM、零第三方运行时依赖**的 DSH bundle，按 RoadBook R-009 建设。它把 RoadBook 2G 的核心工作法（以及两个可独立开关的 skill 扩展）装入本机 DSH profile。当前版本面向 Windows + DSH `0.3.0-rc.4`（`engines.dsh: ^0.3.0-rc.4`）。
+本目录是一个**自用、私有、纯 Node ESM、零第三方运行时依赖**的 DSH bundle，按 RoadBook R-009 建设。它把 RoadBook 2G 的核心工作法（以及两个可独立开关的 skill 扩展）装入本机 DSH profile。当前版本 `0.1.1` 面向 Windows + DSH `0.4.0-alpha.1`（`engines.dsh: ^0.4.0-alpha.1`）；`0.3.x` 对应旧版 `0.1.0`。
 
 > 边界：本插件只注入指导，不拦截或改写工具调用，不新增工具，不自动写目标项目，不建缓存/遥测/定时器/独立常驻服务。它不把 RoadBook 仓库的 `gate`/回执脚本复制到其他项目。
 
@@ -57,6 +57,6 @@
 
 ## 本地验证与已知限制
 
-- 离线契约测试在仓库 `tools/test/plugin-*.test.mjs`；`node tools/gate.mjs` 是仓库完成口径。离线测试不替代真实宿主安装；真机安装/启停证据记在 RoadBook 的 R-009 审查与 STATE。
+- 离线契约测试在仓库 `tools/test/plugin-*.test.mjs`；`node tools/gate.mjs` 是仓库完成口径。离线测试不替代真实宿主安装；真机安装/启停证据记在 RoadBook 的 R-009 审查与 STATE。2026-12-25 在运行 DSH `0.4.0-alpha.1` 上复核 `0.1.1`：`set_bundle` 重组合返回 `applied`/`warnings:[]`，三行 active，三份 skill 与 `[roadbook-2g]` 微提示在会话中出现（`agent/pre-step` 自动注入仍为离线契约覆盖）。
 - 本版仅 Host 插件：没有侧栏、图册、自定义页面或管理 UI；不含自动审查/自动修复、动作闸/工具拦截、图渲染或对外分发。
 - 若真实新会话的模型上下文无法由当前自动化工具读取，验收会明确标为“由人新会话确认/未机验”，不以离线测试冒充实机。

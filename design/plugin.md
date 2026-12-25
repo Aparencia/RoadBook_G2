@@ -8,9 +8,9 @@ RoadBook 2G 通过一个**自用、私有、纯 Node ESM、零第三方运行时
 
 它**不**：做动作闸/工具拦截/deny、增加工具、写目标项目或会话日志自定义事件、建遥测/定时器/独立常驻服务、把 2G 的 `gate`/回执/卡库搬进任意项目、提供图侧栏/渲染/审查自动触发、对外发布或分发。
 
-## 2. 已实查宿主契约（运行 DSH 0.3.0-rc.4，desktop profile）
+## 2. 已实查宿主契约（R-009 实查 DSH 0.3.0-rc.4；R-012.3 复核 0.4.0-alpha.1，desktop profile）
 
-- **bundle**：`package.json` 声明 `dsh.bundle.patch` 指向 `cordis.patch.yml`；`exports` 暴露 `.`、`./clarify`、`./diagram` 及各自 locale/icon；`engines.dsh: ^0.3.0-rc.4`。由 `plugin_manager install_bundle` 安装本地目录，profile 级生效，卸载不写仓库。
+- **bundle**：`package.json` 声明 `dsh.bundle.patch` 指向 `cordis.patch.yml`；`exports` 暴露 `.`、`./clarify`、`./diagram` 及各自 locale/icon；`engines.dsh` 在 R-009 时为 `^0.3.0-rc.4`，R-012.3 起为 `^0.4.0-alpha.1`。由 `plugin_manager install_bundle` 安装本地目录，profile 级生效，卸载不写仓库。
 - **Host 行**：包根入口导出 `apply(ctx, config)`、`name`、`inject`。核心与可选入口均 `inject = ['skills']`；可选 `systemPrompt` 走 `ctx.inject(['systemPrompt'], scope => …)`，不写进硬 `inject`，服务缺失/抛错只降级常驻提示。
 - **skill**：`ctx.skills.register({name, description, whenToUse, content, path, source:'bundled', invocation:{modelInvocable:true,userInvocable:true}})` 注册当前上下文的运行时 skill；返回 disposer 由 `ctx.effect` 保管。注册在全局层，同名先到先赢；撤回后目录刷新。
 - **自动加载**：`agent/pre-step` 是 waterfall `(payload, next) => Promise<PreStepDecision>`。处理器先 `await next()`，只在返回 `{kind:'enter', messages}` 时追加一条消息；`next()` 抛错原样上抛，处理器自身异常回退到下游决策。
@@ -91,3 +91,12 @@ flowchart LR
 - 离线：`node --test tools/test/plugin-*.test.mjs`；仓库门禁 `node tools/gate.mjs`（原有 111 条保持不变，新增插件契约 21 条）。
 - 安装/卸载走 `plugin_manager`（或 Plugins 界面），不要手写 profile 包清单/补丁。卸载只移除 profile 中的登记/链接；插件无自有持久状态。恢复默认即可重新启用三行。
 - 代码回退：从 `v0.8.0` 到本版发布提交的 `git revert --no-commit v0.8.0..v0.9.0`（提交前核对）；插件 profile 安装回退在 Plugins 里移除 `roadbook-2g` bundle。
+
+## 8. DSH 0.4.0-alpha.1 适配记录（R-012.3，2026-12-25）
+
+- **升级前**：运行 DSH `0.4.0-alpha.1`（`Runtime.getVersion`），desktop profile 的 `plugin_manager list_bundles` 对 `roadbook-2g@0.1.0` 报 `incompatible-version`（`engines.dsh: "^0.3.0-rc.4"`），`rows: []`，三行未装载。
+- **分类与指南**：按 `dsh-upgrade-plugin` 从插件上次实证的 `v0.3.0-rc.4` 逐个相邻版本读到 `0.4.0-alpha.1`，只适用 `docs/upgrade-guide/v0.3.0-rc.4/`。该节 13 项（agent 工厂启动、`agent/request-finish`、compaction 两处、credentials 必需、CUA 两处、forge/worktree 拆分、会话目录读取、持久化删除成员、SSH 超时、subagent 最终输出、工具注册表选择）均不触及本插件使用的 Host 行、`skills`、`agent/pre-step`、`systemPrompt.section`、`workingDirectory` 投影与会话可见面。另对照 `v0.4.0-alpha.1` 目录中与 `ctx.on`（监听器选项）和 workspace 存储域有关的指南及安装版源码：插件 `ctx.on('agent/pre-step', handler)` 只用两个参数，不读取 Workspace 存储域，不受影响。判定为**过期声明**，不改插件运行代码。
+- **源码复核（安装版 0.4.0-alpha.1）**：`SkillRegistration` 仍接收 `name/description/whenToUse/content/path/source/invocation`；`SkillViewOptions` 仍带 `cwd/signal/scope`；`agent/pre-step` 决策仍为 `{kind:'enter', messages}`；`PromptSection.text(context: AssembleContext)` 仍可读 `context.session`；`WorkingDirectoryService.get(session)` 与 `workspace-root/change.cwd` 仍在；`session.surface.nodes`/`eventAt`/`snapshotEvents` 保留（`eventAt`/`snapshotEvents` 标注 deprecated 但可调用）。
+- **改动**：`plugin/roadbook-2g/package.json` 版本 `0.1.0 → 0.1.1`、`engines.dsh` `^0.3.0-rc.4 → ^0.4.0-alpha.1`；`tools/test/plugin-package.test.mjs` 的版本要求断言同步。未改 `index.js`/`lib/*`/三份 skill/`cordis.patch.yml`。
+- **真机复核**：`plugin_manager list_bundles` 中 `roadbook-2g@0.1.1` 无 `error`、三行恢复；`plugin_manager set_bundle(target:"roadbook-2g", enabled:true)` → `application:"applied", warnings:[]`。`list_plugins` 读回 `include:roadbook-2g`（`roadbook-2g`）、`include:roadbook-2g-clarify`（`roadbook-2g/clarify`）、`include:roadbook-2g-diagram`（`roadbook-2g/diagram`）三行 `enabled:true, fiberPhase:"active"`；`cordis_inspect Config.listConfigs(name:"roadbook-2g")` 见 `include:roadbook-2g`；随后本会话技能目录实际出现 `roadbook`、`roadbook-clarify`、`roadbook-diagram`，并出现 `[roadbook-2g]` 常驻微提示。`agent/pre-step` 的模型消息自动注入仍只由离线契约覆盖，本轮未发真实新开发消息核验模型收到的消息，不写为真机 pre-step 实测。
+- **回退**：`0.4.0-alpha.1` 下退回旧版 `0.1.0` 清单会再次被 `incompatible-version` 拒绝；要回退到 `0.3.x` 需同时回退插件版本与宿主版本。适配本身未动持久状态，卸载/重新启用走 `plugin_manager` 正常入口。
