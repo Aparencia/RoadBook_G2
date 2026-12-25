@@ -18,11 +18,12 @@
 ## 记录区（agent）
 
 - 圈状态：R-012 in-progress（用户 2026-12-25「批准 R-012，按单建设」；需求 approved，进入建设；2026-12-25 用户「插件做一下dsh新版本适配」→ R-012.3 完成现有 roadbook-2g 0.1.1 对运行中 DSH 0.4.0-alpha.1 的适配；上一圈 R-011 released 证据保留在未决 11 与最近完成）
-- 工作树：R-012.4 提交 dae7030 后干净。R-012.5 纳入契约、恢复修复、读写测试和设计，提交后按 git status 复核
+- 工作树：R-012.5 提交 fc43dda 后干净。R-012.6 纳入独立工具包、离线测试和文档，提交后按 git status 复核
 - 已发布版本：11（v0.1.0、v0.2.0、v0.3.0、v0.4.0、v0.5.0、v0.6.0、v0.7.0、v0.8.0、v0.9.0、v0.10.0、v0.11.0）
 - 骨架改动（自 v0.1.0 起）：3（R-006 改 PROCESS.md 入口指引一处；R-007、R-008 零改动；R-009 改 AGENTS.md §6 边界一条，用户批准、独立一笔 R-009.4；R-010 仅按批准改 PROCESS.md 发布清点六→七并同步 5-1 卡，独立一笔 R-010.5，未改 AGENTS/gate/回执 schema；R-011 零改动，未改 AGENTS/PROCESS/cards/gate/回执 schema/旧工具/插件/归档格式）
 - 槽位：rule / state / fact / judgment / lesson / process / history（process 已开；fact、lesson 暂无文件）
 - 未决：
+  - R-012 验收 8：2026-12-25 用户裁定「暂不安装，交付离线结果和 DSH 验收提示词」「先停在建设交付，我自己安排独立审查」。未安装新包，无实际 PTC 调用、SDK 目录、写开关或复原证据。原三行在 DSH 插件页均显示运行中，未改动。独立审查与 v0.12.0 发布未执行。
   1. R-008 竖切首跑（进行中）：已用 2-1 + 插件/集成包把插件化澄清为 R-009 并落地本机 bundle；仍需用它在**非 RoadBook 的普通 git 项目**做一次真实开发竖切（先问清/小步实现/留证据）并确认可选扩展帮上忙，才算「用 RoadBook 开发其他项目」整体达成；图侧栏、审查自动闭环尚未细化，仍留 IDEAS。
   2. R-007 审查残余 F9（非阻断，已入 IDEAS）：`isTableLine` 只认首尾都有 `|` 的 Markdown 表，无外侧管道的 GFM 空表头/分隔线会绕过空表判断；只影响非门禁的 `missing` 提示，按指南写法可用；用户已裁定接受残余，留池后续小修。
   3. R-006 审查残余（已入 IDEAS）：S1 flow 只认精确 approved；S2 轻量 tag 也算已交付；S3 tag 打后续整合提交会漏判已交付；N1 空代码围栏算非空取卡记录。均留池未处理，不阻塞 v0.8.0。
@@ -36,6 +37,7 @@
   11. 发布后证据（R-011.10）：干净 worktree 取自 tag `v0.11.0`（HEAD `76b674b`），gate 退出 0（tests 170/170、receipts 117/117，耗时 268.1s）；发布头 `76b674b` 在 main 复跑同样 170/170、117/117（耗时 269.9s）；回滚演练 `git revert --no-commit v0.10.0..v0.11.0` exit 0，9 个文件，索引树 `73d5f2b1` 等于 `v0.10.0` 树，重置后干净、`docs-archive` 仍为 `10c515ce`；bundle `.git/backups/roadbook-2g-v0.11.0.bundle`（verify 通过、完整历史，含 18 refs：3 本地分支 + 3 远程跟踪 + 11 tag + HEAD，含 `refs/heads/docs-archive` 与 `Docs-Commit`，本地非异地）；`release check --bundle` 七项全绿（tag/process/changelog/review-head/archive/state/bundle，审查头 `173b007..v0.11.0`：0 code paths）；`archive verify --all` 11 条全绿（22.6s）；`flow --card R-011` 判「已交付」、missing 为空、archive docsCommit `10c515ce`；远程同步：发布头 `76b674b`、docs-archive `10c515ce`、tag `v0.11.0` 已推送；GitHub Release `v0.11.0` 正式、非 draft、Latest，正文与本地 CHANGELOG 0.11.0 节逐字一致（5245 字符）。归档分支与主分支无共同历史，源仅为本地 bundle 备份，不是异地副本。
   12. DSH 0.4.0-alpha.1 升级附带观察（R-012.3 未处理）：desktop profile 的 `plugin_manager list_bundles` 仍显示 `dsh-ops@0.5.7`、`dsh-local-3d-studio@0.3.1`、`dsh-drawai@0.5.5`、`@local/dsh-figma-mcp@1.2.0` 因 `incompatible-version` 被拒、`rows: []`。它们均为外部或注册表来源，非本仓库自用插件；本次只适配 `roadbook-2g`，未改 profile 中其他插件或豁免。
 - 最近完成：
+  - R-012.6（2026-12-25）：独立 roadbook-2g-tools 与 plugin/roadbook-2g-tools/ACCEPTANCE.md。node --test tools/test/plugin-tool-layer.test.mjs 2/2，离线夹具覆盖注册与回收、默认禁写、显式重放、契约漂移及当前工作目录。R-012.5 提交后 node tools/gate.mjs 退出 0（183/183、123/123，21:19:09 +08:00，310.4s）。按用户决定停在建设交付，独立审查基线 24bbf17。
   - R-012.5（2026-12-25）：node --test tools/test/tool-*.test.mjs 13/13（83.35s），13 读对照旧 CLI、六写三处崩溃、提交对象与 ref 之间、并发与损坏负控。修复响应被改仍重放和恢复覆盖外部索引，未改旧测试。R-012.4 提交后 node tools/gate.mjs 退出 0（172/172、122/122，20:40:05 +08:00，236.4s）。DSH 工具包和真机验收待办。
   - R-012.4（2026-12-25）：用户批准接管 1e91922 上的三份草稿。新增工具入口校验和调用方 git-dir 内目标绑定，临时仓库负控复现换 --cwd 重复写、null 被接受，修复后 node --test tools/test/tool-layer.test.mjs 2/2。独立调用方无全机索引。读动作等价、六写恢复、DSH 和独立审查待验。
   - 2026-12-25 · R-012.3：roadbook-2g 适配 DSH 0.4.0-alpha.1——只升 `plugin/roadbook-2g/package.json` 到 0.1.1 与 `engines.dsh: ^0.4.0-alpha.1`，同步 `plugin-package` 断言与 README/design/plugin；按 v0.3.0-rc.4 指南 13 项逐项排除并复核安装版 0.4.0-alpha.1 源码，插件运行代码零改动。真机：`list_bundles` 无 error、`set_bundle(roadbook-2g, enabled:true)` → `application:"applied", warnings:[]`；`list_plugins` 读回 `include:roadbook-2g`、`include:roadbook-2g-clarify`、`include:roadbook-2g-diagram` 三行 `enabled:true, fiberPhase:"active"`；会话技能目录实际出现 `roadbook`/`roadbook-clarify`/`roadbook-diagram` 与 `[roadbook-2g]` 常驻微提示。预提交 gate exit 0：tests 170/170、receipts 120/120（512.3s）。`agent/pre-step` 自动注入仍只由离线契约覆盖，未声称真机实测。

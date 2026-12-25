@@ -1,0 +1,6 @@
+- insert:
+    - id: roadbook-2g-tools
+      name: roadbook-2g-tools
+      config:
+        roadbookRoot: D:/Code/RoadBook_2G
+        allowWrites: false

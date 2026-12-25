@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "RoadBook 2G Tools",
+    "description": "Query local RoadBook v1 projects. Enable allowWrites for idempotent writes."
+  }
+}

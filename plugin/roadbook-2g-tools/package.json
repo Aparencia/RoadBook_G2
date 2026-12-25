@@ -1,0 +1,30 @@
+{
+  "name": "roadbook-2g-tools",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local RoadBook v1 tools for DeepSeek Harness",
+  "type": "module",
+  "license": "UNLICENSED",
+  "engines": {
+    "dsh": "0.4.0-alpha.1",
+    "node": ">=22.0.0"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "icon.svg",
+    "locale",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

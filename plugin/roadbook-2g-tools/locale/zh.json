@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "RoadBook 2G 工具",
+    "description": "本地 RoadBook v1 查询。显式开启 allowWrites 时提供幂等写入。"
+  }
+}

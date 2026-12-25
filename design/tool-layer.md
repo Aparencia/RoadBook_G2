@@ -4,7 +4,12 @@
 
 ```mermaid
 flowchart TD
-  CLI[roadbook.mjs] --> V[tool-layer.mjs 校验 v1 契约]
+  PTC[DSH run_code] --> Q[roadbook_query]
+  PTC -->|allowWrites 为 true| W[roadbook_write]
+  Q --> C[当前会话 cwd 与契约检查]
+  W --> C
+  C --> CLI[可信安装目录的 roadbook.mjs]
+  CLI --> V[tool-layer.mjs 校验 v1 契约]
   V -->|读| Legacy[旧 CLI --json]
   V -->|显式写和 requestId| Bind[调用方 git-dir 绑定目标]
   Bind --> Lock[目标仓库写锁]
@@ -24,6 +29,12 @@ flowchart TD
 在已有仓库发起 CLI 调用时，以调用方实际 git-dir 下的 `roadbook-2g/bindings` 保存 requestId 摘要到目标 git-dir 摘要的绑定。首次合法写请求在业务操作前占用绑定。同一调用方换 --cwd 到另一仓库会返回 IDEMPOTENCY_CONFLICT，不触碰第二个仓库。调用方在 Git 外时，以目标自身为范围。互不相识的独立调用方没有共享全机索引。
 
 目标的 `roadbook-2g/requests` 位于其实际 git-dir 内。绑定和请求账均长期保留，不进提交或 bundle。调用方绑定锁先释放，随后再取目标锁，避免跨仓库锁互等。读动作、无效请求、写未开启都不创建这些状态。
+
+## DSH 本机边界
+
+独立安装 [roadbook-2g-tools](../plugin/roadbook-2g-tools/README.md)，仅适配 desktop 0.4.0-alpha.1。通过本地目录安装后可单独启停或移除。配置 roadbookRoot 指向本机可信实现，allowWrites 缺省 false，开启后仅多注册一个工具。模型不能指定 cwd。宿主用会话工作目录投影检查项目与机器契约，子进程调用安装端 CLI。两工具按契约生成动作枚举、字段和说明，DSH 支持的 schema 子集只描述外层类型，动作必填、长度和正则等细节由同一个 v1 入口校验。成功返回 JSON，失败抛出带 code 的错误。PTC 下 gate.check 的自定义测试目录只能指向安装端 tools/test。
+
+离线命令为 `node --test tools/test/plugin-tool-layer.test.mjs`。按用户决定本轮未安装。宿主加载、SDK 可见性、PTC 查询、幂等写与复原仍待[真机验收](../plugin/roadbook-2g-tools/ACCEPTANCE.md)。
 
 ## 动作与错误
 

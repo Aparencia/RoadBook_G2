@@ -16,6 +16,16 @@ RoadBook 的第二代。目标不变——流程知识放磁盘、agent 按事�
 
 使用协议见 [重构计划 §3](<docs/refactor/REFACTOR_2026-12-09_roadbook-2g.md>)；它只是参考，不是裁决依据。
 
+## R-012 建设交付（未发布）
+
+v1 工具入口覆盖 13 读和 6 写，保留原 170 项测试，新增 15 项测试。运行 `node tools/roadbook.mjs describe` 获取完整机器契约。PowerShell 查询示例：
+
+```powershell
+'{"contractVersion":1,"action":"timing.report","params":{"card":"R-012"}}' | node tools/roadbook.mjs call --input -
+```
+
+默认禁写。写入需要 `--enable-writes` 和唯一 requestId，重试保持目标仓库和请求内容一致。请只在可信仓库使用。详见[工具层设计](design/tool-layer.md)、[独立工具包](plugin/roadbook-2g-tools/README.md)和[DSH 真机验收提示词](plugin/roadbook-2g-tools/ACCEPTANCE.md)。按用户决定暂不安装，PTC 仅有离线测试，独立审查由用户安排。
+
 ## 门禁与回执
 
 `node tools/gate.mjs`：tests 实际执行数（passed）> 0 且失败 0，全历史回执无红无黄；退出 0 才是"完成"。
