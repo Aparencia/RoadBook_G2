@@ -1,0 +1,328 @@
+{
+  "contractVersion": 1,
+  "actions": [
+    {
+      "name": "gate.check",
+      "kind": "read",
+      "legacy": ["tools/gate.mjs"],
+      "description": "Run the RoadBook gate (tests + receipt audit) and return its structured result.",
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "skipTests": { "type": "boolean" },
+          "testDir": { "type": "string", "minLength": 1 }
+        }
+      },
+      "resultSchema": { "type": "object", "required": ["ok", "code", "cwd", "head", "tests", "receipts"], "additionalProperties": true }
+    },
+    {
+      "name": "docs.doctor",
+      "kind": "read",
+      "legacy": ["tools/docs.mjs doctor"],
+      "description": "Read the docs health report (slots, triggers, ledger, process).",
+      "paramsSchema": { "type": "object", "additionalProperties": false, "properties": {} },
+      "resultSchema": { "type": "object", "required": ["ok"], "additionalProperties": true }
+    },
+    {
+      "name": "flow.get",
+      "kind": "read",
+      "legacy": ["tools/flow.mjs"],
+      "description": "Read one requirement's current flow stage, evidence, missing items and next step.",
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["card"],
+        "properties": { "card": { "type": "string", "pattern": "^R-\\d+$" } }
+      },
+      "resultSchema": { "type": "object", "required": ["ok", "card", "stage", "have", "missing", "next"], "additionalProperties": true }
+    },
+    {
+      "name": "trace.get",
+      "kind": "read",
+      "legacy": ["tools/trace.mjs"],
+      "description": "Read one cycle, the current cycle, or all cycles from the git-derived trace.",
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "cycle": { "type": "string", "pattern": "^R-\\d+$" },
+          "all": { "type": "boolean" }
+        }
+      },
+      "resultSchema": { "type": "object", "required": ["ok"], "additionalProperties": true }
+    },
+    {
+      "name": "diagram.get",
+      "kind": "read",
+      "legacy": ["tools/diagram.mjs"],
+      "description": "Read the diagram catalog, optionally filtered by phase or RoadBook stage.",
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "phase": { "type": "string", "minLength": 1 },
+          "stage": { "type": "string", "minLength": 1 }
+        }
+      },
+      "resultSchema": { "type": "object", "required": ["ok", "phases"], "additionalProperties": true }
+    },
+    {
+      "name": "release.check",
+      "kind": "read",
+      "legacy": ["tools/release.mjs check"],
+      "description": "Read release evidence checks for a tag and reviewed head, optionally with a bundle.",
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["tag", "reviewedHead"],
+        "properties": {
+          "tag": { "type": "string", "minLength": 1 },
+          "reviewedHead": { "type": "string", "minLength": 1 },
+          "bundle": { "type": "string", "minLength": 1 }
+        }
+      },
+      "resultSchema": { "type": "object", "required": ["ok"], "additionalProperties": true }
+    },
+    {
+      "name": "receipt.verify",
+      "kind": "read",
+      "legacy": ["tools/receipt.mjs verify", "tools/verify.mjs"],
+      "description": "Audit receipt trailers for a revision or a revision range.",
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "range": { "type": "string", "minLength": 1 },
+          "rev": { "type": "string", "minLength": 1 }
+        }
+      },
+      "resultSchema": { "type": "object", "required": ["ok"], "additionalProperties": true }
+    },
+    {
+      "name": "receipt.show",
+      "kind": "read",
+      "legacy": ["tools/receipt.mjs show"],
+      "description": "Read the receipt trailers and summary of one commit.",
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": { "rev": { "type": "string", "minLength": 1 } }
+      },
+      "resultSchema": { "type": "object", "required": ["ok", "rev", "sha", "short", "subject", "files", "receipt"], "additionalProperties": true }
+    },
+    {
+      "name": "receipt.stagePreview",
+      "kind": "read",
+      "legacy": ["tools/receipt.mjs stage --dry-run", "tools/stage.mjs --dry-run"],
+      "description": "Preview staging a manifest in a temporary index without touching the real index.",
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["manifest"],
+        "properties": { "manifest": { "type": "string", "minLength": 1 } }
+      },
+      "resultSchema": { "type": "object", "required": ["ok", "code", "dryRun", "tree", "changes"], "additionalProperties": true }
+    },
+    {
+      "name": "archive.list",
+      "kind": "read",
+      "legacy": ["tools/archive.mjs list"],
+      "description": "List archive records on docs-archive.",
+      "paramsSchema": { "type": "object", "additionalProperties": false, "properties": {} },
+      "resultSchema": { "type": "object", "required": ["ok"], "additionalProperties": true }
+    },
+    {
+      "name": "archive.show",
+      "kind": "read",
+      "legacy": ["tools/archive.mjs show"],
+      "description": "Show one archived record or one archived file.",
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["card"],
+        "properties": {
+          "card": { "type": "string", "pattern": "^R-\\d{3}$" },
+          "file": { "type": "string", "minLength": 1 }
+        }
+      },
+      "resultSchema": { "type": "object", "required": ["ok"], "additionalProperties": true }
+    },
+    {
+      "name": "archive.verify",
+      "kind": "read",
+      "legacy": ["tools/archive.mjs verify"],
+      "description": "Verify one archived version by tag or verify all archive records.",
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "tag": { "type": "string", "minLength": 1 },
+          "all": { "type": "boolean" }
+        }
+      },
+      "resultSchema": { "type": "object", "required": ["ok"], "additionalProperties": true }
+    },
+    {
+      "name": "timing.report",
+      "kind": "read",
+      "legacy": ["tools/timing.mjs report"],
+      "description": "Read the derived four-class timing report for one card.",
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["card"],
+        "properties": { "card": { "type": "string", "pattern": "^R-\\d{3}$" } }
+      },
+      "resultSchema": { "type": "object", "required": ["ok", "card", "ledger", "phases"], "additionalProperties": true }
+    },
+    {
+      "name": "receipt.stage",
+      "kind": "write",
+      "legacy": ["tools/receipt.mjs stage", "tools/stage.mjs"],
+      "description": "Stage a manifest into the real index exactly once per requestId.",
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["manifest"],
+        "properties": { "manifest": { "type": "string", "minLength": 1 } }
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "phase", "dryRun", "git", "tree", "changes", "blobs"],
+        "properties": {
+          "code": { "type": "string", "enum": ["OK"] },
+          "phase": { "type": "string", "enum": ["stage"] },
+          "dryRun": { "type": "boolean" },
+          "git": { "type": "string" },
+          "tree": { "type": "string" },
+          "changes": { "type": "array", "items": { "type": "object" } },
+          "blobs": { "type": "object" }
+        }
+      }
+    },
+    {
+      "name": "receipt.commit",
+      "kind": "write",
+      "legacy": ["tools/receipt.mjs commit", "tools/commit.mjs"],
+      "description": "Create one receipted commit for the staged tree exactly once per requestId.",
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["expectTree", "card", "batch", "type", "scope", "summary", "gate"],
+        "properties": {
+          "expectTree": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+          "card": { "type": "string", "minLength": 1, "maxLength": 160 },
+          "batch": { "type": "string", "minLength": 1, "maxLength": 160 },
+          "type": { "type": "string", "enum": ["feat", "fix", "docs", "chore", "style", "refactor", "test"] },
+          "scope": { "type": "string", "minLength": 1 },
+          "summary": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "gate": { "type": "string", "minLength": 1, "maxLength": 160 },
+          "body": { "type": "string" }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": ["code", "phase", "git", "commit", "short", "tree"],
+        "properties": {
+          "code": { "type": "string", "enum": ["OK", "NOOP"] },
+          "phase": { "type": "string", "enum": ["commit"] },
+          "git": { "type": "string" },
+          "commit": { "type": "string" },
+          "short": { "type": "string" },
+          "tree": { "type": "string" },
+          "receipt": { "type": "object" },
+          "changes": { "type": "array", "items": { "type": "object" } }
+        }
+      }
+    },
+    {
+      "name": "archive.export",
+      "kind": "write",
+      "legacy": ["tools/archive.mjs export"],
+      "description": "Append one finalized card archive to docs-archive exactly once per requestId.",
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["card", "version", "sources"],
+        "properties": {
+          "card": { "type": "string", "pattern": "^R-\\d{3}$" },
+          "version": { "type": "string", "pattern": "^v\\d+\\.\\d+\\.\\d+$" },
+          "sources": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": ["code", "card", "version", "docsCommit", "branch", "manifest"],
+        "properties": {
+          "code": { "type": "string", "enum": ["CREATED", "NOOP"] },
+          "card": { "type": "string" },
+          "version": { "type": "string" },
+          "docsCommit": { "type": "string" },
+          "branch": { "type": "string" },
+          "parent": { "type": ["string", "null"] },
+          "manifest": { "type": "object" }
+        }
+      }
+    },
+    {
+      "name": "timing.start",
+      "kind": "write",
+      "legacy": ["tools/timing.mjs start"],
+      "description": "Open a phase window in the timing ledger exactly once per requestId.",
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["card", "phase"],
+        "properties": {
+          "card": { "type": "string", "pattern": "^R-\\d{3}$" },
+          "phase": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$" },
+          "at": { "type": "string", "minLength": 1 }
+        }
+      },
+      "resultSchema": { "type": "object", "additionalProperties": false, "required": ["code", "record"], "properties": { "code": { "type": "string", "enum": ["OK"] }, "record": { "type": "object" } } }
+    },
+    {
+      "name": "timing.stop",
+      "kind": "write",
+      "legacy": ["tools/timing.mjs stop"],
+      "description": "Close the open phase window in the timing ledger exactly once per requestId.",
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["card", "phase"],
+        "properties": {
+          "card": { "type": "string", "pattern": "^R-\\d{3}$" },
+          "phase": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$" },
+          "at": { "type": "string", "minLength": 1 }
+        }
+      },
+      "resultSchema": { "type": "object", "additionalProperties": false, "required": ["code", "record"], "properties": { "code": { "type": "string", "enum": ["OK"] }, "record": { "type": "object" } } }
+    },
+    {
+      "name": "timing.log",
+      "kind": "write",
+      "legacy": ["tools/timing.mjs log"],
+      "description": "Append an explicit timing interval exactly once per requestId, preserving business-id idempotency.",
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["card", "phase", "kind", "start", "end"],
+        "properties": {
+          "card": { "type": "string", "pattern": "^R-\\d{3}$" },
+          "phase": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$" },
+          "kind": { "type": "string", "enum": ["agent_active", "human_wait", "tool_gate", "agent-active", "human-wait", "tool-gate"] },
+          "start": { "type": "string", "minLength": 1 },
+          "end": { "type": "string", "minLength": 1 },
+          "id": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,80}$" },
+          "label": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "source": { "type": "string", "minLength": 1, "maxLength": 80 }
+        }
+      },
+      "resultSchema": { "type": "object", "additionalProperties": false, "required": ["code", "record"], "properties": { "code": { "type": "string", "enum": ["OK", "NOOP"] }, "record": { "type": "object" } } }
+    }
+  ]
+}
