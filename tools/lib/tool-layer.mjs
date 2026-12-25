@@ -10,6 +10,7 @@ import {
   changedPaths,
   git,
   messageOf,
+  parentsOf,
   parseTrailers,
   repoRoot,
   resolveCommit,
@@ -31,17 +32,16 @@ import {
   parseManifest,
   planStage,
   stagedBlobs,
-  stagedChanges,
   validatePaths,
 } from './stage.mjs';
-import { buildSubject, commitBatch, validateFields } from './commit.mjs';
-import { ARCHIVE_BRANCH, exportArchive } from './archive.mjs';
+import { buildMessage, buildSubject, commitBatch, validateFields } from './commit.mjs';
+import { ARCHIVE_BRANCH, ARCHIVE_REF, exportArchive, findArchiveLocator } from './archive.mjs';
 import { RECEIPT_KEYS, scopeSha } from './receipts.mjs';
 
 const CONTRACT_FILE = fileURLToPath(new URL('../contracts/roadbook.v1.json', import.meta.url));
 const CONTRACT = JSON.parse(fs.readFileSync(CONTRACT_FILE, 'utf8'));
 const ACTIONS = new Map(CONTRACT.actions.map((action) => [action.name, action]));
-const REQUEST_ID_RE = /^[A-Za-z0-9._:-]{1,128}$/;
+const REQUEST_ID_RE = new RegExp(CONTRACT.requestIdPattern);
 
 export class ToolError extends Error {
   constructor(code, message, options = {}) {
@@ -282,7 +282,11 @@ function readJournalRecord(root, requestId) {
   }
   let record;
   try {
-    record = JSON.parse(raw);
+    const { checksum, ...payload } = JSON.parse(raw);
+    if (checksum !== sha256(JSON.stringify(payload)) || payload.repository !== sha256(journalDir(root))) {
+      throw new Error('内容校验失败或目标仓库已变');
+    }
+    record = payload;
     if (!record || record.version !== 1 || record.requestId !== requestId) throw new Error('身份不符');
     if (!['prepared', 'done'].includes(record.state) || typeof record.action !== 'string' || typeof record.fingerprint !== 'string') throw new Error('字段不合法');
     if (!record.intent || typeof record.intent !== 'object') throw new Error('缺 intent');
@@ -291,6 +295,10 @@ function readJournalRecord(root, requestId) {
     throw new ToolError('STATE_CORRUPT', `幂等记录损坏：${err.message}`);
   }
   return record;
+}
+
+function saveRecord(file, record) {
+  writeJsonAtomic(file, { ...record, checksum: sha256(JSON.stringify(record)) });
 }
 
 function formatRequestError(err) {
@@ -417,6 +425,9 @@ function timingRecover(root, action, intent) {
     return { status: 'applied', data: { code, record: existing } };
   }
   if (intent.preexisting === true) return { status: 'conflict', message: '原先已存在的业务 id 记录消失' };
+  if (action === 'timing.start' && openPhaseFor(ledger.records, intent.record.card)) {
+    return { status: 'conflict', message: '该卡已被其他请求打开' };
+  }
   if (action === 'timing.stop') {
     const open = openPhaseFor(ledger.records, intent.record.card);
     if (!open || open.id !== intent.record.closes || open.phase !== intent.record.phase) {
@@ -467,9 +478,10 @@ function stageRecover(root, intent) {
       data: stageData(intent, { tree: intent.expectTree, changes: intent.previewChanges, blobs: stagedBlobs(root, intent.paths) }),
     };
   }
-  const applied = applyStage(root, intent.paths, intent.head, intent.expectTree);
-  if (applied.ok) return { status: 'applied', data: stageData(intent, applied) };
-  return { status: 'conflict', message: applied.detail ?? applied.code };
+  if (!indexIsClean(root, intent.head)) return { status: 'conflict', message: '索引已被其他操作改动' };
+  const plan = planStage(root, intent.paths, intent.head);
+  if (!plan.ok || plan.tree !== intent.expectTree) return { status: 'conflict', message: '工作树与原先清单不符' };
+  return { status: 'retry' };
 }
 
 // ---------------------------------------------------------------------------
@@ -484,7 +496,8 @@ function commitPrepare(root, params) {
   const problems = validateFields(fields);
   if (problems.length > 0) throw new ToolError('MESSAGE_INVALID', '字段不合规', { details: { problems } });
   const gitVersion = assertGit(root);
-  return { fields, expectTree: params.expectTree, baseHead: resolveCommit(root, 'HEAD'), gitText: gitVersion.text };
+  const branch = git(['symbolic-ref', '-q', 'HEAD'], { cwd: root }).out.trim();
+  return { fields, branch, expectTree: params.expectTree, baseHead: resolveCommit(root, 'HEAD'), gitText: gitVersion.text };
 }
 
 function commitData(intent, result) {
@@ -499,13 +512,25 @@ function commitData(intent, result) {
 
 function commitExecute(root, intent) {
   const result = commitBatch(root, intent.fields, intent.expectTree);
+  if (result.code === 'COMMIT_REJECTED') crashPoint('commit-before-ref');
+  if (result.code === 'POST_COMMIT_MISMATCH') {
+    throw new ToolError('RECOVERY_CONFLICT', '提交回读不一致，保留原始意图', { details: result });
+  }
   if (!result.ok) return fail(result.code, result.detail ?? '提交失败', { details: { problems: result.problems ?? [] } });
   return ok(commitData(intent, result));
 }
 
 function commitRecover(root, intent) {
   const head = resolveCommit(root, 'HEAD');
-  if (head === intent.baseHead) return { status: 'retry' };
+  if (git(['symbolic-ref', '-q', 'HEAD'], { cwd: root }).out.trim() !== intent.branch) {
+    return { status: 'conflict', message: '分支已切换' };
+  }
+  if (head === intent.baseHead) {
+    if (git(['write-tree'], { cwd: root }).out.trim() !== intent.expectTree) {
+      return { status: 'conflict', message: '待提交的索引已变化' };
+    }
+    return { status: 'retry' };
+  }
   if (!head) return { status: 'conflict', message: 'HEAD 丢失' };
   if (intent.baseHead) {
     const anc = git(['merge-base', '--is-ancestor', intent.baseHead, head], { cwd: root });
@@ -529,6 +554,9 @@ function commitRecover(root, intent) {
     if (trailers['Roadbook-Scope-Sha'] !== scopeSha(changes.map((entry) => entry.path))) continue;
     const receipt = {};
     for (const key of RECEIPT_KEYS) receipt[key] = trailers[key];
+    if (message.trimEnd() !== buildMessage(intent.fields, receipt).trimEnd()) continue;
+    const parents = parentsOf(root, sha);
+    if (!parents || parents.length !== (intent.baseHead ? 1 : 0) || (parents[0] ?? null) !== intent.baseHead) continue;
     return {
       status: 'applied',
       data: {
@@ -545,7 +573,12 @@ function commitRecover(root, intent) {
 // ---------------------------------------------------------------------------
 
 function archivePrepare(root, params) {
-  return { card: params.card, version: params.version, sources: [...params.sources], oldTip: resolveCommit(root, 'docs-archive') ?? null };
+  const sources = params.sources.map(source => {
+    const sha = resolveCommit(root, source);
+    if (!sha) throw new ToolError('ARCHIVE_SOURCE_UNRESOLVED', '源提交不可解析：' + source);
+    return sha;
+  });
+  return { card: params.card, version: params.version, sources, oldTip: resolveCommit(root, ARCHIVE_REF) ?? null };
 }
 
 function archiveData(result, intent) {
@@ -568,10 +601,17 @@ function archiveExecute(root, intent) {
 }
 
 function archiveRecover(root, intent) {
+  const current = resolveCommit(root, ARCHIVE_REF);
+  if (current === intent.oldTip) return { status: 'retry' };
+  const locator = findArchiveLocator(root, intent.card, intent.version);
+  if (!locator) return { status: 'conflict', message: '归档分支发生了无关变化' };
+  const parents = parentsOf(root, locator.docsCommit);
+  if (!parents || parents.length !== (intent.oldTip ? 1 : 0) || (parents[0] ?? null) !== intent.oldTip) {
+    return { status: 'conflict', message: '归档不继承预期基线' };
+  }
   const result = exportArchive(root, { card: intent.card, version: intent.version, sources: intent.sources });
-  if (result.ok) return { status: 'applied', data: archiveData(result, intent) };
-  // exportArchive 只在 update-ref 成功前失败；ref 更新是原子的，失败即尚未产生归档效果。
-  return { status: 'retry' };
+  if (!result.ok || result.code !== 'NOOP') return { status: 'conflict', message: '归档与意图不一致' };
+  return { status: 'applied', data: archiveData({ ...result, docsCommit: locator.docsCommit }, intent) };
 }
 
 const WRITE_HANDLERS = {
@@ -607,7 +647,7 @@ function executeWrite(root, action, params, requestId) {
       const decision = handler.recover(root, params, record.intent);
       if (decision.status === 'applied') {
         const done = { ...record, state: 'done', response: decision.data };
-        writeJsonAtomic(file, done);
+        saveRecord(file, done);
         return { data: decision.data, replayed: true };
       }
       if (decision.status === 'conflict') {
@@ -617,8 +657,8 @@ function executeWrite(root, action, params, requestId) {
       intent = record.intent;
     } else {
       intent = handler.prepare(root, params, requestId);
-      record = { version: 1, requestId, action, fingerprint, state: 'prepared', intent };
-      writeJsonAtomic(file, record);
+      record = { version: 1, repository: sha256(dir), requestId, action, fingerprint, state: 'prepared', intent };
+      saveRecord(file, record);
       crashPoint('after-prepare');
     }
     const result = handler.execute(root, params, intent);
@@ -627,7 +667,7 @@ function executeWrite(root, action, params, requestId) {
       throw new ToolError(result.code, result.message, { details: result.details });
     }
     crashPoint('after-effect');
-    writeJsonAtomic(file, { ...record, state: 'done', intent, response: result.data });
+    saveRecord(file, { ...record, state: 'done', intent, response: result.data });
     crashPoint('after-done');
     return { data: result.data, replayed: recovered };
   } finally {
@@ -670,16 +710,21 @@ export function invokeRoadbook(request, options = {}) {
       throw new ToolError('NOT_ROADBOOK_REPO', `不在 git 工作树：${cwd}（${err.message}）`, { exitCode: 2 });
     }
     if (!root) throw new ToolError('NOT_ROADBOOK_REPO', `不在 git 工作树：${cwd}`, { exitCode: 2 });
+    const checked = data => {
+      const problems = validateSchema(action.resultSchema, data, '$.data');
+      if (problems.length) throw new ToolError('RESULT_INVALID', '结果与契约不符', { details: { problems } });
+      return data;
+    };
     if (action.kind === 'read') {
       const result = executeRead(root, action.name, params);
       if (!result.ok) throw new ToolError(result.code, result.message, { details: result.details });
-      return { envelope: { contractVersion: 1, ok: true, action: action.name, requestId: request.requestId ?? null, replayed: false, data: result.data }, exitCode: 0 };
+      return { envelope: { contractVersion: 1, ok: true, action: action.name, requestId: request.requestId ?? null, replayed: false, data: checked(result.data) }, exitCode: 0 };
     }
     const caller = options.callerCwd ? repoRoot(options.callerCwd) : null;
     bindTarget(caller ?? root, root, requestId);
     const wrote = executeWrite(root, action.name, params, requestId);
     return {
-      envelope: { contractVersion: 1, ok: true, action: action.name, requestId: request.requestId, replayed: wrote.replayed, data: wrote.data },
+      envelope: { contractVersion: 1, ok: true, action: action.name, requestId: request.requestId, replayed: wrote.replayed, data: checked(wrote.data) },
       exitCode: 0,
     };
   } catch (err) {

@@ -6,6 +6,15 @@ import { spawnSync } from 'node:child_process';
 import { makeRepo, scriptPath } from './helpers.mjs';
 
 const cli = scriptPath('roadbook.mjs');
+test('v1 describes error codes and types for every action result', () => {
+  const contract = JSON.parse(fs.readFileSync(scriptPath('contracts/roadbook.v1.json')));
+  assert.ok(contract.errors?.STATE_CORRUPT);
+  for (const action of contract.actions) {
+    const schema = action.resultSchema;
+    for (const key of schema.required) assert.ok(schema.properties[key].type, action.name + '.' + key);
+    assert.ok(Object.keys(schema.properties).length > 1);
+  }
+});
 function repo(t) {
   const dir = makeRepo();
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

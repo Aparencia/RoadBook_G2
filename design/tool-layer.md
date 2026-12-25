@@ -25,4 +25,42 @@ flowchart TD
 
 目标的 `roadbook-2g/requests` 位于其实际 git-dir 内。绑定和请求账均长期保留，不进提交或 bundle。调用方绑定锁先释放，随后再取目标锁，避免跨仓库锁互等。读动作、无效请求、写未开启都不创建这些状态。
 
-R-012.4 仅验证请求校验和目标绑定。六写恢复、读等价和宿主集成的验收另行记录。
+## 动作与错误
+
+| v1 | 旧入口 | 行为 |
+| --- | --- | --- |
+| gate.check | gate | skipTests 仅审计回执，不能用作完成证据。testDir 指定实际执行的可信测试目录 |
+| docs.doctor | docs doctor | 文档健康 |
+| flow.get | flow | 按卡派生阶段 |
+| trace.get | trace | 当前圈、cycle 或 all |
+| diagram.get | diagram | 按 phase 或 stage 取图 |
+| release.check | release check | tag、reviewedHead 与可选 bundle |
+| receipt.verify | receipt verify / verify | rev 或 range |
+| receipt.show | receipt show | 单笔回执 |
+| receipt.stagePreview | receipt stage --dry-run | 文本清单预演 |
+| archive.list | archive list | 归档索引 |
+| archive.show | archive show | 卡或文件 |
+| archive.verify | archive verify | tag 或 all |
+| timing.report | timing report | 单卡计时 |
+| receipt.stage | receipt stage / stage | 实际暂存 |
+| receipt.commit | receipt commit / commit | 绑定 expectTree 提交 |
+| archive.export | archive export | 只追加归档 |
+| timing.start | timing start | 打开阶段 |
+| timing.stop | timing stop | 关闭阶段 |
+| timing.log | timing log | 记区间 |
+
+读动作原样保留旧 JSON 在 data。写动作将旧工具状态移至外层 ok，操作结果位于 data。退出 0 为成功，1 为业务失败，2 为请求或环境错误。未知字段、空 params 为 INVALID_REQUEST，契约版本错误为 UNSUPPORTED_CONTRACT_VERSION，未注册动作为 UNKNOWN_ACTION。旧业务错误如 LEDGER_CORRUPT、ID_CONFLICT 原码保留。无字符串错误码的失败使用 TOOL_FAILED，细节见 error.details。结果类型不符返回 RESULT_INVALID。其余见契约 errors。
+
+## 六写恢复
+
+参数指纹按对象键排序，数组顺序保留。请求账文件名为 requestId 的 SHA-256，内容使用 SHA-256 校验意外损坏，并核对所属 git-dir。校验不提供对抗主动重算的防篡改保证。账本缺失与新请求无法区分，禁止手工删除状态。进程写临时文件、fsync 后 rename 发布 prepared 或 done。重试核对指纹，冲突不执行。损坏返回 STATE_CORRUPT。写锁复用 R-011 的 PID 与唯一票据队列，等待超时返回 IDEMPOTENCY_IN_PROGRESS，不按年龄夺锁。
+
+- timing.start、timing.stop、timing.log 使用 `api-` 加 requestId SHA-256 前 32 位作为记录 id。log 显式 id 优先，不同请求使用同一业务 id 时相同内容 NOOP，不同内容 ID_CONFLICT。stop 记录 closes。重试先找同 id 的完整记录，再核对开窗状态。账本保留原始前缀，追加后整本原子替换。
+- receipt.stage 保存基线、清单和预演树。真实索引等于目标时读回 blob。仅基线干净且重新预演仍匹配时允许补做。
+- receipt.commit 调用原 commitBatch。若分支前移，核对父提交、树、标题、正文和五项回执。对象已写但 ref 未更新时，仍须原分支与原索引才能重试。Git hook 拒绝仍有效。
+- archive.export 将源版本固定到完整 SHA。对账以旧归档头、增加该卡时的提交及旧工具的 manifest 同一性为据。恢复返回新增该卡时的 docsCommit。
+- 依赖事实变化时返回 RECOVERY_CONFLICT。直接执行旧 CLI 不受调用级请求账保护。保证范围为本机进程崩溃与重试，不含掉电、手工清理 .git、外部 hook 的任意副作用或其他机器。
+
+## 可复跑验证
+
+`node --test tools/test/tool-*.test.mjs` 使用独立临时仓库。读测试逐项比较旧工具与磁盘快照，忽略 Git 对象缓存。写测试在 after-prepare、after-effect、after-done 终止子进程，覆盖全部六写及并发、账本替换、外部索引冲突与记录损坏。commit-before-ref 用临时 reference-transaction hook 在对象已存在时拒绝更新，让 Git 释放锁，结束调用进程后检查不可达对象和重试后的历史。

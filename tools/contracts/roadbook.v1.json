@@ -11,18 +11,50 @@
         "additionalProperties": false,
         "properties": {
           "skipTests": { "type": "boolean" },
-          "testDir": { "type": "string", "minLength": 1 }
+          "testDir": {
+            "type": "string",
+            "minLength": 1
+          }
         }
       },
-      "resultSchema": { "type": "object", "required": ["ok", "code", "cwd", "head", "tests", "receipts"], "additionalProperties": true }
+      "resultSchema": {
+        "type": "object",
+        "required": ["ok","code","cwd","head","tests","receipts"],
+        "additionalProperties": true,
+        "properties": {
+          "ok": { "type": "boolean" },
+          "code": { "type": "number" },
+          "cwd": { "type": "string" },
+          "head": { "type": "string" },
+          "tests": { "type": "object" },
+          "receipts": { "type": "object" }
+        }
+      }
     },
     {
       "name": "docs.doctor",
       "kind": "read",
       "legacy": ["tools/docs.mjs doctor"],
       "description": "Read the docs health report (slots, triggers, ledger, process).",
-      "paramsSchema": { "type": "object", "additionalProperties": false, "properties": {} },
-      "resultSchema": { "type": "object", "required": ["ok"], "additionalProperties": true }
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": ["ok"],
+        "additionalProperties": true,
+        "properties": {
+          "ok": { "type": "boolean" },
+          "command": { "type": "string" },
+          "cwd": { "type": "string" },
+          "slots": { "type": "object" },
+          "triggers": { "type": "object" },
+          "ledger": { "type": "object" },
+          "process": { "type": "object" }
+        }
+      }
     },
     {
       "name": "flow.get",
@@ -33,9 +65,31 @@
         "type": "object",
         "additionalProperties": false,
         "required": ["card"],
-        "properties": { "card": { "type": "string", "pattern": "^R-\\d+$" } }
+        "properties": {
+          "card": {
+            "type": "string",
+            "pattern": "^R-\\d+$"
+          }
+        }
       },
-      "resultSchema": { "type": "object", "required": ["ok", "card", "stage", "have", "missing", "next"], "additionalProperties": true }
+      "resultSchema": {
+        "type": "object",
+        "required": ["ok","card","stage","have","missing","next"],
+        "additionalProperties": true,
+        "properties": {
+          "ok": { "type": "boolean" },
+          "card": { "type": "string" },
+          "stage": { "type": "string" },
+          "have": { "type": "array" },
+          "missing": { "type": "array" },
+          "next": { "type": "string" },
+          "cards": { "type": "array" },
+          "diagrams": { "type": "array" },
+          "archive": {
+            "type": ["object","null"]
+          }
+        }
+      }
     },
     {
       "name": "trace.get",
@@ -46,11 +100,33 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "cycle": { "type": "string", "pattern": "^R-\\d+$" },
+          "cycle": {
+            "type": "string",
+            "pattern": "^R-\\d+$"
+          },
           "all": { "type": "boolean" }
         }
       },
-      "resultSchema": { "type": "object", "required": ["ok"], "additionalProperties": true }
+      "resultSchema": {
+        "type": "object",
+        "required": ["ok"],
+        "additionalProperties": true,
+        "properties": {
+          "ok": { "type": "boolean" },
+          "round": {
+            "type": ["object","null"]
+          },
+          "segments": { "type": "array" },
+          "gate": {
+            "type": ["object","null"]
+          },
+          "history": { "type": "array" },
+          "meta": {
+            "type": ["object","null"]
+          },
+          "rounds": { "type": "array" }
+        }
+      }
     },
     {
       "name": "diagram.get",
@@ -61,11 +137,26 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "phase": { "type": "string", "minLength": 1 },
-          "stage": { "type": "string", "minLength": 1 }
+          "phase": {
+            "type": "string",
+            "minLength": 1
+          },
+          "stage": {
+            "type": "string",
+            "minLength": 1
+          }
         }
       },
-      "resultSchema": { "type": "object", "required": ["ok", "phases"], "additionalProperties": true }
+      "resultSchema": {
+        "type": "object",
+        "required": ["ok","phases"],
+        "additionalProperties": true,
+        "properties": {
+          "ok": { "type": "boolean" },
+          "phases": { "type": "array" },
+          "stage": { "type": "string" }
+        }
+      }
     },
     {
       "name": "release.check",
@@ -75,29 +166,66 @@
       "paramsSchema": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["tag", "reviewedHead"],
+        "required": ["tag","reviewedHead"],
         "properties": {
-          "tag": { "type": "string", "minLength": 1 },
-          "reviewedHead": { "type": "string", "minLength": 1 },
-          "bundle": { "type": "string", "minLength": 1 }
+          "tag": {
+            "type": "string",
+            "minLength": 1
+          },
+          "reviewedHead": {
+            "type": "string",
+            "minLength": 1
+          },
+          "bundle": {
+            "type": "string",
+            "minLength": 1
+          }
         }
       },
-      "resultSchema": { "type": "object", "required": ["ok"], "additionalProperties": true }
+      "resultSchema": {
+        "type": "object",
+        "required": ["ok"],
+        "additionalProperties": true,
+        "properties": {
+          "ok": { "type": "boolean" },
+          "tag": { "type": "string" },
+          "releaseCommit": { "type": "string" },
+          "card": { "type": "string" },
+          "checks": { "type": "array" }
+        }
+      }
     },
     {
       "name": "receipt.verify",
       "kind": "read",
-      "legacy": ["tools/receipt.mjs verify", "tools/verify.mjs"],
+      "legacy": ["tools/receipt.mjs verify","tools/verify.mjs"],
       "description": "Audit receipt trailers for a revision or a revision range.",
       "paramsSchema": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "range": { "type": "string", "minLength": 1 },
-          "rev": { "type": "string", "minLength": 1 }
+          "range": {
+            "type": "string",
+            "minLength": 1
+          },
+          "rev": {
+            "type": "string",
+            "minLength": 1
+          }
         }
       },
-      "resultSchema": { "type": "object", "required": ["ok"], "additionalProperties": true }
+      "resultSchema": {
+        "type": "object",
+        "required": ["ok"],
+        "additionalProperties": true,
+        "properties": {
+          "ok": { "type": "boolean" },
+          "range": { "type": "string" },
+          "git": { "type": "string" },
+          "commits": { "type": "array" },
+          "summary": { "type": "object" }
+        }
+      }
     },
     {
       "name": "receipt.show",
@@ -107,30 +235,84 @@
       "paramsSchema": {
         "type": "object",
         "additionalProperties": false,
-        "properties": { "rev": { "type": "string", "minLength": 1 } }
+        "properties": {
+          "rev": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
       },
-      "resultSchema": { "type": "object", "required": ["ok", "rev", "sha", "short", "subject", "files", "receipt"], "additionalProperties": true }
+      "resultSchema": {
+        "type": "object",
+        "required": ["ok","rev","sha","short","subject","files","receipt"],
+        "additionalProperties": true,
+        "properties": {
+          "ok": { "type": "boolean" },
+          "rev": { "type": "string" },
+          "sha": { "type": "string" },
+          "short": { "type": "string" },
+          "subject": { "type": "string" },
+          "files": { "type": "number" },
+          "receipt": { "type": "object" }
+        }
+      }
     },
     {
       "name": "receipt.stagePreview",
       "kind": "read",
-      "legacy": ["tools/receipt.mjs stage --dry-run", "tools/stage.mjs --dry-run"],
+      "legacy": ["tools/receipt.mjs stage --dry-run","tools/stage.mjs --dry-run"],
       "description": "Preview staging a manifest in a temporary index without touching the real index.",
       "paramsSchema": {
         "type": "object",
         "additionalProperties": false,
         "required": ["manifest"],
-        "properties": { "manifest": { "type": "string", "minLength": 1 } }
+        "properties": {
+          "manifest": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
       },
-      "resultSchema": { "type": "object", "required": ["ok", "code", "dryRun", "tree", "changes"], "additionalProperties": true }
+      "resultSchema": {
+        "type": "object",
+        "required": ["ok","code","dryRun","tree","changes"],
+        "additionalProperties": true,
+        "properties": {
+          "ok": { "type": "boolean" },
+          "code": { "type": "string" },
+          "phase": { "type": "string" },
+          "dryRun": { "type": "boolean" },
+          "git": { "type": "string" },
+          "tree": { "type": "string" },
+          "changes": { "type": "array" },
+          "blobs": { "type": "null" }
+        }
+      }
     },
     {
       "name": "archive.list",
       "kind": "read",
       "legacy": ["tools/archive.mjs list"],
       "description": "List archive records on docs-archive.",
-      "paramsSchema": { "type": "object", "additionalProperties": false, "properties": {} },
-      "resultSchema": { "type": "object", "required": ["ok"], "additionalProperties": true }
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": ["ok"],
+        "additionalProperties": true,
+        "properties": {
+          "ok": { "type": "boolean" },
+          "branch": { "type": "string" },
+          "exists": { "type": "boolean" },
+          "tip": {
+            "type": ["string","null"]
+          },
+          "records": { "type": "array" }
+        }
+      }
     },
     {
       "name": "archive.show",
@@ -142,11 +324,31 @@
         "additionalProperties": false,
         "required": ["card"],
         "properties": {
-          "card": { "type": "string", "pattern": "^R-\\d{3}$" },
-          "file": { "type": "string", "minLength": 1 }
+          "card": {
+            "type": "string",
+            "pattern": "^R-\\d{3}$"
+          },
+          "file": {
+            "type": "string",
+            "minLength": 1
+          }
         }
       },
-      "resultSchema": { "type": "object", "required": ["ok"], "additionalProperties": true }
+      "resultSchema": {
+        "type": "object",
+        "required": ["ok"],
+        "additionalProperties": true,
+        "properties": {
+          "ok": { "type": "boolean" },
+          "card": { "type": "string" },
+          "branch": { "type": "string" },
+          "docsCommit": { "type": "string" },
+          "manifest": { "type": "object" },
+          "files": { "type": "array" },
+          "file": { "type": "string" },
+          "content": { "type": "string" }
+        }
+      }
     },
     {
       "name": "archive.verify",
@@ -157,11 +359,30 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "tag": { "type": "string", "minLength": 1 },
+          "tag": {
+            "type": "string",
+            "minLength": 1
+          },
           "all": { "type": "boolean" }
         }
       },
-      "resultSchema": { "type": "object", "required": ["ok"], "additionalProperties": true }
+      "resultSchema": {
+        "type": "object",
+        "required": ["ok"],
+        "additionalProperties": true,
+        "properties": {
+          "ok": { "type": "boolean" },
+          "code": { "type": "string" },
+          "card": { "type": "string" },
+          "version": { "type": "string" },
+          "docsCommit": { "type": "string" },
+          "backfilled": { "type": "boolean" },
+          "branch": { "type": "string" },
+          "tip": { "type": "string" },
+          "files": { "type": "number" },
+          "records": { "type": "number" }
+        }
+      }
     },
     {
       "name": "timing.report",
@@ -172,32 +393,61 @@
         "type": "object",
         "additionalProperties": false,
         "required": ["card"],
-        "properties": { "card": { "type": "string", "pattern": "^R-\\d{3}$" } }
+        "properties": {
+          "card": {
+            "type": "string",
+            "pattern": "^R-\\d{3}$"
+          }
+        }
       },
-      "resultSchema": { "type": "object", "required": ["ok", "card", "ledger", "phases"], "additionalProperties": true }
+      "resultSchema": {
+        "type": "object",
+        "required": ["ok","card","ledger","phases"],
+        "additionalProperties": true,
+        "properties": {
+          "ok": { "type": "boolean" },
+          "card": { "type": "string" },
+          "ledger": { "type": "string" },
+          "phases": { "type": "array" }
+        }
+      }
     },
     {
       "name": "receipt.stage",
       "kind": "write",
-      "legacy": ["tools/receipt.mjs stage", "tools/stage.mjs"],
+      "legacy": ["tools/receipt.mjs stage","tools/stage.mjs"],
       "description": "Stage a manifest into the real index exactly once per requestId.",
       "paramsSchema": {
         "type": "object",
         "additionalProperties": false,
         "required": ["manifest"],
-        "properties": { "manifest": { "type": "string", "minLength": 1 } }
+        "properties": {
+          "manifest": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
       },
       "resultSchema": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["code", "phase", "dryRun", "git", "tree", "changes", "blobs"],
+        "required": ["code","phase","dryRun","git","tree","changes","blobs"],
         "properties": {
-          "code": { "type": "string", "enum": ["OK"] },
-          "phase": { "type": "string", "enum": ["stage"] },
+          "code": {
+            "type": "string",
+            "enum": ["OK"]
+          },
+          "phase": {
+            "type": "string",
+            "enum": ["stage"]
+          },
           "dryRun": { "type": "boolean" },
           "git": { "type": "string" },
           "tree": { "type": "string" },
-          "changes": { "type": "array", "items": { "type": "object" } },
+          "changes": {
+            "type": "array",
+            "items": { "type": "object" }
+          },
           "blobs": { "type": "object" }
         }
       }
@@ -205,36 +455,73 @@
     {
       "name": "receipt.commit",
       "kind": "write",
-      "legacy": ["tools/receipt.mjs commit", "tools/commit.mjs"],
+      "legacy": ["tools/receipt.mjs commit","tools/commit.mjs"],
       "description": "Create one receipted commit for the staged tree exactly once per requestId.",
       "paramsSchema": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["expectTree", "card", "batch", "type", "scope", "summary", "gate"],
+        "required": ["expectTree","card","batch","type","scope","summary","gate"],
         "properties": {
-          "expectTree": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
-          "card": { "type": "string", "minLength": 1, "maxLength": 160 },
-          "batch": { "type": "string", "minLength": 1, "maxLength": 160 },
-          "type": { "type": "string", "enum": ["feat", "fix", "docs", "chore", "style", "refactor", "test"] },
-          "scope": { "type": "string", "minLength": 1 },
-          "summary": { "type": "string", "minLength": 1, "maxLength": 120 },
-          "gate": { "type": "string", "minLength": 1, "maxLength": 160 },
+          "expectTree": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{40}$"
+          },
+          "card": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "batch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "type": {
+            "type": "string",
+            "enum": ["feat","fix","docs","chore","style","refactor","test"]
+          },
+          "scope": {
+            "type": "string",
+            "minLength": 1
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "gate": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
           "body": { "type": "string" }
         }
       },
       "resultSchema": {
         "type": "object",
         "additionalProperties": true,
-        "required": ["code", "phase", "git", "commit", "short", "tree"],
+        "required": ["code","phase","git","commit","short","tree"],
         "properties": {
-          "code": { "type": "string", "enum": ["OK", "NOOP"] },
-          "phase": { "type": "string", "enum": ["commit"] },
+          "code": {
+            "type": "string",
+            "enum": ["OK","NOOP"]
+          },
+          "phase": {
+            "type": "string",
+            "enum": ["commit"]
+          },
           "git": { "type": "string" },
           "commit": { "type": "string" },
           "short": { "type": "string" },
           "tree": { "type": "string" },
           "receipt": { "type": "object" },
-          "changes": { "type": "array", "items": { "type": "object" } }
+          "changes": {
+            "type": "array",
+            "items": { "type": "object" }
+          },
+          "detail": {
+            "type": ["string","null"]
+          }
         }
       }
     },
@@ -246,24 +533,42 @@
       "paramsSchema": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["card", "version", "sources"],
+        "required": ["card","version","sources"],
         "properties": {
-          "card": { "type": "string", "pattern": "^R-\\d{3}$" },
-          "version": { "type": "string", "pattern": "^v\\d+\\.\\d+\\.\\d+$" },
-          "sources": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } }
+          "card": {
+            "type": "string",
+            "pattern": "^R-\\d{3}$"
+          },
+          "version": {
+            "type": "string",
+            "pattern": "^v\\d+\\.\\d+\\.\\d+$"
+          },
+          "sources": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
         }
       },
       "resultSchema": {
         "type": "object",
         "additionalProperties": true,
-        "required": ["code", "card", "version", "docsCommit", "branch", "manifest"],
+        "required": ["code","card","version","docsCommit","branch","manifest"],
         "properties": {
-          "code": { "type": "string", "enum": ["CREATED", "NOOP"] },
+          "code": {
+            "type": "string",
+            "enum": ["CREATED","NOOP"]
+          },
           "card": { "type": "string" },
           "version": { "type": "string" },
           "docsCommit": { "type": "string" },
           "branch": { "type": "string" },
-          "parent": { "type": ["string", "null"] },
+          "parent": {
+            "type": ["string","null"]
+          },
           "manifest": { "type": "object" }
         }
       }
@@ -276,14 +581,44 @@
       "paramsSchema": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["card", "phase"],
+        "required": ["card","phase"],
         "properties": {
-          "card": { "type": "string", "pattern": "^R-\\d{3}$" },
-          "phase": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$" },
-          "at": { "type": "string", "minLength": 1 }
+          "card": {
+            "type": "string",
+            "pattern": "^R-\\d{3}$"
+          },
+          "phase": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,31}$"
+          },
+          "at": {
+            "type": "string",
+            "minLength": 1
+          }
         }
       },
-      "resultSchema": { "type": "object", "additionalProperties": false, "required": ["code", "record"], "properties": { "code": { "type": "string", "enum": ["OK"] }, "record": { "type": "object" } } }
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code","record"],
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": ["OK"]
+          },
+          "record": {
+            "type": "object",
+            "required": ["type","id","card","phase","at"],
+            "properties": {
+              "type": { "type": "string" },
+              "id": { "type": "string" },
+              "card": { "type": "string" },
+              "phase": { "type": "string" },
+              "at": { "type": "string" }
+            }
+          }
+        }
+      }
     },
     {
       "name": "timing.stop",
@@ -293,14 +628,45 @@
       "paramsSchema": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["card", "phase"],
+        "required": ["card","phase"],
         "properties": {
-          "card": { "type": "string", "pattern": "^R-\\d{3}$" },
-          "phase": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$" },
-          "at": { "type": "string", "minLength": 1 }
+          "card": {
+            "type": "string",
+            "pattern": "^R-\\d{3}$"
+          },
+          "phase": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,31}$"
+          },
+          "at": {
+            "type": "string",
+            "minLength": 1
+          }
         }
       },
-      "resultSchema": { "type": "object", "additionalProperties": false, "required": ["code", "record"], "properties": { "code": { "type": "string", "enum": ["OK"] }, "record": { "type": "object" } } }
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code","record"],
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": ["OK"]
+          },
+          "record": {
+            "type": "object",
+            "required": ["type","id","card","phase","at","closes"],
+            "properties": {
+              "type": { "type": "string" },
+              "id": { "type": "string" },
+              "card": { "type": "string" },
+              "phase": { "type": "string" },
+              "at": { "type": "string" },
+              "closes": { "type": "string" }
+            }
+          }
+        }
+      }
     },
     {
       "name": "timing.log",
@@ -310,19 +676,93 @@
       "paramsSchema": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["card", "phase", "kind", "start", "end"],
+        "required": ["card","phase","kind","start","end"],
         "properties": {
-          "card": { "type": "string", "pattern": "^R-\\d{3}$" },
-          "phase": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$" },
-          "kind": { "type": "string", "enum": ["agent_active", "human_wait", "tool_gate", "agent-active", "human-wait", "tool-gate"] },
-          "start": { "type": "string", "minLength": 1 },
-          "end": { "type": "string", "minLength": 1 },
-          "id": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,80}$" },
-          "label": { "type": "string", "minLength": 1, "maxLength": 120 },
-          "source": { "type": "string", "minLength": 1, "maxLength": 80 }
+          "card": {
+            "type": "string",
+            "pattern": "^R-\\d{3}$"
+          },
+          "phase": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,31}$"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["agent_active","human_wait","tool_gate","agent-active","human-wait","tool-gate"]
+          },
+          "start": {
+            "type": "string",
+            "minLength": 1
+          },
+          "end": {
+            "type": "string",
+            "minLength": 1
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._-]{1,80}$"
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "source": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
         }
       },
-      "resultSchema": { "type": "object", "additionalProperties": false, "required": ["code", "record"], "properties": { "code": { "type": "string", "enum": ["OK", "NOOP"] }, "record": { "type": "object" } } }
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code","record"],
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": ["OK","NOOP"]
+          },
+          "record": {
+            "type": "object",
+            "required": ["type","id","card","phase","kind","start","end","source"],
+            "properties": {
+              "type": { "type": "string" },
+              "id": { "type": "string" },
+              "card": { "type": "string" },
+              "phase": { "type": "string" },
+              "kind": { "type": "string" },
+              "start": { "type": "string" },
+              "end": { "type": "string" },
+              "source": { "type": "string" },
+              "label": { "type": "string" }
+            }
+          }
+        }
+      }
     }
-  ]
+  ],
+  "errors": {
+    "INVALID_REQUEST": "Envelope, argument shape, or option combination is invalid.",
+    "UNSUPPORTED_CONTRACT_VERSION": "Only version 1 is supported.",
+    "UNKNOWN_ACTION": "No such v1 action.",
+    "WRITES_DISABLED": "Write switch is off.",
+    "REQUEST_ID_REQUIRED": "Write request lacks requestId.",
+    "INVALID_REQUEST_ID": "requestId does not match the allowed syntax.",
+    "IDEMPOTENCY_CONFLICT": "Request was bound to a different target, action, or parameter set.",
+    "IDEMPOTENCY_IN_PROGRESS": "Another writer still owns the lock.",
+    "RECOVERY_CONFLICT": "Repository facts no longer match the intent.",
+    "STATE_CORRUPT": "Journal integrity or identity mismatch.",
+    "STATE_LOCK_FAILED": "Lock acquisition failed.",
+    "NOT_ROADBOOK_REPO": "Invalid working directory or RoadBook project.",
+    "TOOL_FAILED": "Legacy action failed without a string error code.",
+    "TOOL_USAGE_ERROR": "Legacy CLI rejected invocation.",
+    "INTERNAL_ERROR": "Unexpected execution failure.",
+    "LEDGER_CORRUPT": "Ledger cannot be parsed.",
+    "PHASE_ALREADY_OPEN": "A phase is already open.",
+    "ID_CONFLICT": "Business id already has a different interval.",
+    "RESULT_INVALID": "Success output does not satisfy the contract."
+  },
+  "requestIdPattern": "^[A-Za-z0-9._:-]{1,128}$",
+  "legacyErrors": "String error codes from legacy tools are preserved in error.code. Read errors include original JSON in error.details when available."
 }
