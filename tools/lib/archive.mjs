@@ -173,7 +173,7 @@ function parseTreeEntries(parts) {
   return entries;
 }
 
-function verifyRecordTree(root, rev, card, manifest) {
+export function verifyRecordTree(root, rev, card, manifest) {
   const expected = new Set(['manifest.json', ...manifest.files.map((entry) => entry.path)]);
   const listing = gitZ(['ls-tree', '-r', '-z', rev, '--', card], { cwd: root });
   if (listing.code !== 0) return fail('ARCHIVE_TREE_FAILED', listing.err.trim() || `读不到 ${rev}:${card}`);
@@ -235,7 +235,7 @@ function verifyRootTree(root, tip, manifests) {
   return { ok: true };
 }
 
-function verifyIndex(root, tip, manifests) {
+export function verifyIndex(root, tip, manifests) {
   const rootCheck = verifyRootTree(root, tip, manifests);
   if (!rootCheck.ok) return rootCheck;
   const expected = canonicalJson(buildIndex(manifests));

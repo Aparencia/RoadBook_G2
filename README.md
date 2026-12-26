@@ -18,7 +18,7 @@ RoadBook 的第二代。目标不变——流程知识放磁盘、agent 按事�
 
 ## R-012 建设交付（未发布）
 
-v1 工具入口覆盖 13 读和 6 写，保留原 170 项测试，新增 15 项测试。运行 `node tools/roadbook.mjs describe` 获取完整机器契约。PowerShell 查询示例：
+v1 工具入口覆盖 13 读和 6 写，保留原 170 项测试，新增 20 项测试。运行 `node tools/roadbook.mjs describe` 获取完整机器契约。PowerShell 查询示例：
 
 ```powershell
 '{"contractVersion":1,"action":"timing.report","params":{"card":"R-012"}}' | node tools/roadbook.mjs call --input -

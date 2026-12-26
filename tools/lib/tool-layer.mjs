@@ -35,7 +35,15 @@ import {
   validatePaths,
 } from './stage.mjs';
 import { buildMessage, buildSubject, commitBatch, validateFields } from './commit.mjs';
-import { ARCHIVE_BRANCH, ARCHIVE_REF, exportArchive, findArchiveLocator } from './archive.mjs';
+import {
+  ARCHIVE_BRANCH,
+  ARCHIVE_REF,
+  exportArchive,
+  findArchiveLocator,
+  listArchive,
+  verifyIndex,
+  verifyRecordTree,
+} from './archive.mjs';
 import { RECEIPT_KEYS, scopeSha } from './receipts.mjs';
 
 const CONTRACT_FILE = fileURLToPath(new URL('../contracts/roadbook.v1.json', import.meta.url));
@@ -333,11 +341,31 @@ function ledgerTool(root) {
   return ledger;
 }
 
+function timingSpillDir(root) {
+  const gitDir = absoluteGitDir(root);
+  if (!gitDir) throw new ToolError('NOT_A_REPO', '找不到 Git 目录', { exitCode: 2 });
+  return path.join(gitDir, 'roadbook-2g', 'tmp');
+}
+
+// Runs under the repository write lock before a timing write. The spill directory is
+// private to this layer inside the actual git-dir, so name-only cleanup cannot touch
+// user files in the worktree.
+function cleanStaleTimingTemps(root) {
+  try {
+    const spillDir = timingSpillDir(root);
+    for (const name of fs.readdirSync(spillDir)) {
+      if (/^ledger-[a-f0-9]{24}\.tmp$/.test(name)) fs.rmSync(path.join(spillDir, name), { force: true });
+    }
+  } catch { /* no spill directory yet */ }
+}
+
 function atomicAppendLedger(root, raw, record, tempKey) {
   const target = path.join(root, LEDGER_PATH);
   const dir = path.dirname(target);
   fs.mkdirSync(dir, { recursive: true });
-  const tmp = path.join(dir, `.roadbook-${tempKey}.tmp`);
+  const spillDir = timingSpillDir(root);
+  fs.mkdirSync(spillDir, { recursive: true });
+  const tmp = path.join(spillDir, `ledger-${tempKey}.tmp`);
   fs.rmSync(tmp, { force: true });
   const fd = fs.openSync(tmp, 'wx', 0o600);
   try {
@@ -347,7 +375,12 @@ function atomicAppendLedger(root, raw, record, tempKey) {
     fs.closeSync(fd);
   }
   crashPoint('timing-before-ledger-rename');
-  fs.renameSync(tmp, target);
+  try {
+    fs.renameSync(tmp, target);
+  } catch (err) {
+    fs.rmSync(tmp, { force: true });
+    throw err;
+  }
 }
 
 function timingPrepare(root, action, params, requestId) {
@@ -400,6 +433,7 @@ function timingPrepare(root, action, params, requestId) {
 }
 
 function timingExecute(root, action, intent) {
+  cleanStaleTimingTemps(root);
   const ledger = ledgerTool(root);
   const existing = ledger.records.find((entry) => entry.id === intent.record.id);
   if (existing) {
@@ -407,7 +441,11 @@ function timingExecute(root, action, intent) {
     const code = action === 'timing.log' && intent.preexisting === true ? 'NOOP' : 'OK';
     return ok({ code, record: existing });
   }
-  atomicAppendLedger(root, ledger.raw, intent.record, intent.tempKey);
+  try {
+    atomicAppendLedger(root, ledger.raw, intent.record, intent.tempKey);
+  } catch (err) {
+    return fail('LEDGER_WRITE_FAILED', `写账本失败：${err?.message ?? String(err)}`);
+  }
   return ok({ code: 'OK', record: intent.record });
 }
 
@@ -600,18 +638,98 @@ function archiveExecute(root, intent) {
   return ok(archiveData(result, intent));
 }
 
+function archiveTreeFiles(root, rev) {
+  const listing = git(['ls-tree', '-r', '-z', rev], { cwd: root });
+  if (listing.code !== 0) return null;
+  const files = new Map();
+  for (const entry of listing.out.split('\0')) {
+    if (!entry) continue;
+    const tab = entry.indexOf('\t');
+    if (tab < 0) return null;
+    files.set(entry.slice(tab + 1), entry.slice(0, tab));
+  }
+  return files;
+}
+
+// True only when every commit after fromTip is a normal archive append: one new card
+// directory, a consistent index, and every pre-existing archive file left byte-identical.
+function archiveOnlyAppended(root, fromTip, toTip) {
+  const commits = revList(root, fromTip ? `${fromTip}..${toTip}` : toTip);
+  if (!commits || (fromTip && commits.length === 0)) return false;
+  let parent = fromTip;
+  for (const sha of commits) {
+    const parents = parentsOf(root, sha);
+    if (!parents || parents.length !== (parent ? 1 : 0) || (parent && parents[0] !== parent)) return false;
+    const subject = git(['log', '-1', '--format=%s', sha], { cwd: root });
+    const match = subject.code === 0 ? /^archive\((R-\d{3})\): (v\d+\.\d+\.\d+)$/.exec(subject.out.trim()) : null;
+    if (!match) return false;
+    const [, card, version] = match;
+    const before = parent ? archiveTreeFiles(root, parent) : new Map();
+    const after = archiveTreeFiles(root, sha);
+    if (!after || !after.has('index.json')) return false;
+    for (const [file, signature] of before) {
+      if (file === 'index.json') continue;
+      if (after.get(file) !== signature) return false;
+    }
+    if (before.has(`${card}/manifest.json`) || !after.has(`${card}/manifest.json`)) return false;
+    for (const file of after.keys()) {
+      if (before.has(file) || file === 'index.json') continue;
+      if (!file.startsWith(`${card}/`)) return false;
+    }
+    const manifests = [];
+    for (const file of after.keys()) {
+      const cardMatch = /^(R-\d{3})\/manifest\.json$/.exec(file);
+      if (!cardMatch) continue;
+      const text = git(['show', `${sha}:${file}`], { cwd: root });
+      if (text.code !== 0) return false;
+      let manifest;
+      try { manifest = JSON.parse(text.out); } catch { return false; }
+      if (!manifest || manifest.card !== cardMatch[1] || manifest.format !== 1) return false;
+      manifests.push(manifest);
+    }
+    if (!verifyIndex(root, sha, manifests).ok) return false;
+    const added = manifests.find(item => item.card === card);
+    if (!added || added.version !== version) return false;
+    if (!verifyRecordTree(root, sha, card, added).ok) return false;
+    parent = sha;
+  }
+  if (parent !== toTip) return false;
+  const state = listArchive(root);
+  return Boolean(state.ok && state.tip === toTip);
+}
+
 function archiveRecover(root, intent) {
   const current = resolveCommit(root, ARCHIVE_REF);
   if (current === intent.oldTip) return { status: 'retry' };
-  const locator = findArchiveLocator(root, intent.card, intent.version);
-  if (!locator) return { status: 'conflict', message: '归档分支发生了无关变化' };
-  const parents = parentsOf(root, locator.docsCommit);
-  if (!parents || parents.length !== (intent.oldTip ? 1 : 0) || (parents[0] ?? null) !== intent.oldTip) {
-    return { status: 'conflict', message: '归档不继承预期基线' };
+  if (!current) return { status: 'conflict', message: '归档分支被移除' };
+  let appended = false;
+  try { appended = archiveOnlyAppended(root, intent.oldTip, current); } catch { appended = false; }
+  if (!appended) {
+    return { status: 'conflict', message: '归档分支发生了非追加变化' };
   }
+  const state = listArchive(root);
+  if (!state.ok) return { status: 'conflict', message: state.message ?? '归档状态损坏' };
+  const locator = findArchiveLocator(root, intent.card, intent.version);
+  if (!locator) {
+    if (state.records.some(record => record.card === intent.card)) {
+      return { status: 'conflict', message: '归档已有该需求的不同版本或内容' };
+    }
+    // This intent had no effect; peers only appended to the archive. Keep the
+    // intent and advance its baseline so execution can append once on the new tip.
+    return { status: 'retry', intent: { ...intent, oldTip: current } };
+  }
+  const parents = parentsOf(root, locator.docsCommit);
+  const appliedAtBaseline = parents
+    && parents.length === (intent.oldTip ? 1 : 0)
+    && (parents[0] ?? null) === intent.oldTip;
   const result = exportArchive(root, { card: intent.card, version: intent.version, sources: intent.sources });
   if (!result.ok || result.code !== 'NOOP') return { status: 'conflict', message: '归档与意图不一致' };
-  return { status: 'applied', data: archiveData({ ...result, docsCommit: locator.docsCommit }, intent) };
+  if (appliedAtBaseline) {
+    return { status: 'applied', data: archiveData({ ...result, docsCommit: locator.docsCommit }, intent) };
+  }
+  // The card existed before this intent took effect. Report the same NOOP a fresh
+  // request at the current tip would return instead of inventing a CREATED effect.
+  return { status: 'applied', data: archiveData({ ...result, docsCommit: current }, { ...intent, oldTip: current }) };
 }
 
 const WRITE_HANDLERS = {
@@ -654,7 +772,11 @@ function executeWrite(root, action, params, requestId) {
         throw new ToolError('RECOVERY_CONFLICT', decision.message ?? '恢复所需事实与意图冲突', { details: { action, requestId } });
       }
       recovered = true;
-      intent = record.intent;
+      intent = decision.intent ?? record.intent;
+      if (decision.intent) {
+        record = { ...record, intent };
+        saveRecord(file, record);
+      }
     } else {
       intent = handler.prepare(root, params, requestId);
       record = { version: 1, repository: sha256(dir), requestId, action, fingerprint, state: 'prepared', intent };

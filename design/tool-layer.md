@@ -66,12 +66,12 @@ flowchart TD
 
 参数指纹按对象键排序，数组顺序保留。请求账文件名为 requestId 的 SHA-256，内容使用 SHA-256 校验意外损坏，并核对所属 git-dir。校验不提供对抗主动重算的防篡改保证。账本缺失与新请求无法区分，禁止手工删除状态。进程写临时文件、fsync 后 rename 发布 prepared 或 done。重试核对指纹，冲突不执行。损坏返回 STATE_CORRUPT。写锁复用 R-011 的 PID 与唯一票据队列，等待超时返回 IDEMPOTENCY_IN_PROGRESS，不按年龄夺锁。
 
-- timing.start、timing.stop、timing.log 使用 `api-` 加 requestId SHA-256 前 32 位作为记录 id。log 显式 id 优先，不同请求使用同一业务 id 时相同内容 NOOP，不同内容 ID_CONFLICT。stop 记录 closes。重试先找同 id 的完整记录，再核对开窗状态。账本保留原始前缀，追加后整本原子替换。
+- timing.start、timing.stop、timing.log 使用 `api-` 加 requestId SHA-256 前 32 位作为记录 id。log 显式 id 优先，不同请求使用同一业务 id 时相同内容 NOOP，不同内容 ID_CONFLICT。stop 记录 closes。重试先找同 id 的完整记录，再核对开窗状态。账本保留原始前缀，追加后整本原子替换；整本替换的临时文件写在目标实际 git-dir 的 `roadbook-2g/tmp/`（不进入工作树），每次计时写持锁只清理该私有目录中 `ledger-*.tmp` 残留，不按名字删除工作树文件。git-dir 与工作树跨卷导致 rename 失败时失败关闭为 `LEDGER_WRITE_FAILED`，不写账本也不在工作树落临时文件。
 - receipt.stage 保存基线、清单和预演树。真实索引等于目标时读回 blob。仅基线干净且重新预演仍匹配时允许补做。
 - receipt.commit 调用原 commitBatch。若分支前移，核对父提交、树、标题、正文和五项回执。对象已写但 ref 未更新时，仍须原分支与原索引才能重试。Git hook 拒绝仍有效。
-- archive.export 将源版本固定到完整 SHA。对账以旧归档头、增加该卡时的提交及旧工具的 manifest 同一性为据。恢复返回新增该卡时的 docsCommit。
+- archive.export 将源版本固定到完整 SHA。对账以旧归档头、增加该卡时的提交及旧工具的 manifest 同一性为据。恢复返回新增该卡时的 docsCommit。若归档头在意图创建后前移，恢复先验证从旧头到当前头的每个提交都是正常追加（单父、只新增一张卡的目录、index.json 等于各 manifest 的规范索引、既有归档文件逐字节保持，且新增卡的实际文件树、mode、文件集合、字节数与 SHA-256 都与 manifest 一致，100644 blob），再按情况对账：prepared 尚未生效且当前没有该卡时，把基线推进到当前头并持久化后重试；卡已存在且 manifest 与意图一致时，按已生效或当前头 NOOP 返回（不重复追加）；该需求已有其他版本/内容、头被改写、索引或新增卡文件树不合法时仍失败关闭为 RECOVERY_CONFLICT，保留 prepared 意图。
 - 依赖事实变化时返回 RECOVERY_CONFLICT。直接执行旧 CLI 不受调用级请求账保护。保证范围为本机进程崩溃与重试，不含掉电、手工清理 .git、外部 hook 的任意副作用或其他机器。
 
 ## 可复跑验证
 
-`node --test tools/test/tool-*.test.mjs` 使用独立临时仓库。读测试逐项比较旧工具与磁盘快照，忽略 Git 对象缓存。写测试在 after-prepare、after-effect、after-done 终止子进程，覆盖全部六写及并发、账本替换、外部索引冲突与记录损坏。commit-before-ref 用临时 reference-transaction hook 在对象已存在时拒绝更新，让 Git 释放锁，结束调用进程后检查不可达对象和重试后的历史。
+`node --test tools/test/tool-*.test.mjs` 使用独立临时仓库。读测试逐项比较旧工具与磁盘快照，忽略 Git 对象缓存。写测试在 after-prepare、after-effect、after-done 终止子进程，覆盖全部六写及并发、账本替换、外部索引冲突与记录损坏；另测计时 rename 前硬杀不留工作树临时文件（换 requestId 先写也不残留、同名用户文件不被清理）、归档 prepared 未生效时对端正常追加后可推进基线恢复、已生效结果不被对端改写、推进基线后二次硬杀仍从持久化 intent 恢复、外部后代改写删除既有记录时拒绝并保留 prepared、同卡不同版本冲突保留 prepared、伪造新增卡（mode/内容/哈希/未登记文件与 manifest 不符）被拒绝并保留 prepared。commit-before-ref 用临时 reference-transaction hook 在对象已存在时拒绝更新，让 Git 释放锁，结束调用进程后检查不可达对象和重试后的历史。
