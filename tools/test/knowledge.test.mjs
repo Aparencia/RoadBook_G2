@@ -1,0 +1,159 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { makeRepo, scriptPath, sh, writeFile, runCli } from './helpers.mjs';
+import { exportArchive } from '../lib/archive.mjs';
+
+const file = 'docs/knowledge.json';
+const ledger = 'docs/timing/ledger.jsonl';
+const card = 'R-011';
+const at = '2026-12-24T05:53:04.000Z';
+const entries = [
+  { type: 'phase_start', id: 's', card, phase: 'build', at },
+  { type: 'interval', id: 'g', card, phase: 'build', kind: 'tool_gate', start: at, end: at, source: 'timing:exec', label: 'gate', exitCode: 0 },
+  { type: 'phase_end', id: 'e', card, phase: 'build', at, closes: 's' },
+];
+const lines = rows => rows.map(row => JSON.stringify(row) + '\n').join('');
+const save = (dir, data) => writeFile(dir, file, JSON.stringify(data));
+
+function fixture(t) {
+  const dir = makeRepo();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  for (const n of [10, 11]) {
+    const id = 'R-0' + n;
+    writeFile(dir, 'docs/specs/' + id + '.md',
+      '# ' + id + (n === 11 ? ' 分段计时' : ' 归档') + '\n\n## 现象\n\n无法追溯\n\n## 目标\n\n可复核\n\n## 验收\n\nnode -e "require(\'fs\').writeFileSync(\'unexpected\',\'x\')"\n');
+    writeFile(dir, 'docs/reviews/' + id + '.md', 'fixture review for ' + id + '\n');
+  }
+  sh(dir, ['add', 'docs']);
+  sh(dir, ['commit', '-qm', 'source']);
+  const commits = {}, manifests = {};
+  for (const n of [10, 11]) {
+    const id = 'R-0' + n, version = 'v0.' + n + '.0';
+    const result = exportArchive(dir, { card: id, version, sources: ['HEAD'] });
+    assert.ok(result.ok, result.message);
+    commits[id] = result.docsCommit;
+    manifests[id] = result.manifest;
+    sh(dir, ['tag', '-a', version, '-m', id + ' released\n\nDocs-Commit: ' + result.docsCommit]);
+  }
+  const hashes = Object.fromEntries(manifests[card].files.map(f => [f.path, f.sha256]));
+  const data = { replacements: [], timingEvidence: { version: 'v0.11.0', hashes } };
+  save(dir, data);
+  writeFile(dir, ledger, lines(entries));
+  writeFile(dir, '.git/roadbook-2g/requests/sentinel.json', '{}');
+  return { dir, data, commits, manifests };
+}
+
+function run(dir, args, code = 0) {
+  const result = runCli(scriptPath('knowledge.mjs'), [...args, '--cwd', dir]);
+  assert.equal(result.status, code, result.stderr + result.stdout);
+  return result.stdout;
+}
+function json(dir, args, code = 0) {
+  return JSON.parse(run(dir, [...args, '--json'], code));
+}
+const show = ['show', '--card', card];
+const recipe = ['recipe', '--card', card];
+
+function snapshot(dir) {
+  const files = {};
+  for (const rel of fs.readdirSync(dir, { recursive: true })) {
+    const abs = path.join(dir, rel);
+    if (fs.statSync(abs).isFile()) files[rel] = fs.readFileSync(abs, 'hex');
+  }
+  return files;
+}
+
+test('knowledge: sorted titles, exact source links, zero versus unknown and read-only output', t => {
+  const { dir, commits, manifests } = fixture(t);
+  const before = snapshot(dir);
+  assert.deepEqual(json(dir, ['list']).records.map(r => r.card), ['R-010', card]);
+  assert.equal(json(dir, ['list', '--query', '计时']).records[0].title, '分段计时');
+  assert.deepEqual(json(dir, ['list', '--query', 'nothing']).records, []);
+  const page = json(dir, show);
+  assert.equal(page.problem, '无法追溯');
+  assert.equal(page.goal, '可复核');
+  assert.equal(page.archive.docsCommit, commits[card]);
+  assert.deepEqual(page.archive.files, manifests[card].files);
+  assert.deepEqual(page.timing.recordIds, ['s', 'g', 'e']);
+  const [phase] = page.timing.phases;
+  assert.equal(phase.wallMs, 0);
+  assert.equal(phase.toolGateMs, 0);
+  assert.equal(phase.agentActiveMs, null);
+  assert.equal(phase.humanWaitMs, null);
+  assert.equal(page.status, '未评定');
+  const md = run(dir, show);
+  assert.equal(md, run(dir, show));
+  for (const text of ['未知', '0 ms', commits[card], 'docs/specs/R-011.md', 'docs/timing/ledger.jsonl']) assert.ok(md.includes(text), text);
+  assert.match(run(dir, ['show', '--card', 'R-010']), /无记录/);
+  const older = json(dir, ['show', '--card', 'R-010']);
+  assert.equal(older.archive.docsCommit, commits['R-010']);
+  assert.notEqual(older.archive.docsCommit, older.archive.tip);
+  assert.match(run(dir, ['recipe', '--card', 'R-010']), /无配方/);
+  assert.deepEqual(snapshot(dir), before);
+});
+
+test('knowledge: only explicit, pinned, acyclic replacement links affect status', t => {
+  const { dir, data, manifests } = fixture(t);
+  const edge = (from, to) => ({
+    from, to, source: { card: to, file: 'review.md', sha256: manifests[to]?.files[0].sha256, quote: 'fixture review for ' + to },
+  });
+  const link = edge(card, 'R-010');
+  data.replacements = [link];
+  save(dir, data);
+  const page = json(dir, show);
+  assert.equal(page.status, '已替代');
+  assert.deepEqual(page.successor, link);
+  assert.deepEqual(json(dir, ['show', '--card', 'R-010']).predecessors, [link]);
+  const blocked = json(dir, recipe).recipe;
+  assert.equal(blocked.verified, false);
+  assert.deepEqual(blocked.steps, []);
+  for (const edges of [[edge(card, card)], [edge(card, 'R-999')], [link, edge('R-010', card)],
+    [{ ...link, source: { ...link.source, quote: 'absent' } }]]) {
+    save(dir, { ...data, replacements: edges });
+    assert.equal(json(dir, show, 1).code, 'INVALID_REPLACEMENT');
+  }
+});
+
+test('knowledge: timing recipe requires matching source, tag and actual evidence', t => {
+  const { dir, data } = fixture(t);
+  const result = json(dir, recipe);
+  assert.equal(result.recipe.verified, true);
+  assert.equal(result.recipe.steps.length, 2);
+  assert.ok(result.recipe.evidence.docsCommit);
+  assert.equal(result.recipe.evidence.phase.toolGateMs, 0);
+  const md = run(dir, recipe);
+  for (const text of ['已验证', '适用前提', '预期', '失败', 'v0.11.0', 'timing.mjs report', 'archive.mjs verify']) assert.ok(md.includes(text), text);
+  assert.equal(fs.existsSync(path.join(dir, 'unexpected')), false);
+  save(dir, { replacements: [] });
+  assert.equal(json(dir, recipe).recipe.verified, false);
+  save(dir, { ...data, timingEvidence: { ...data.timingEvidence, hashes: { 'spec.md': '0'.repeat(64) } } });
+  assert.equal(json(dir, recipe).recipe.verified, false);
+  save(dir, data);
+  writeFile(dir, ledger, lines(entries.slice(0, 2)));
+  assert.equal(json(dir, recipe).recipe.verified, false);
+  writeFile(dir, ledger, '');
+  assert.equal(json(dir, recipe).recipe.verified, false);
+  writeFile(dir, ledger, lines(entries));
+  sh(dir, ['tag', '-d', 'v0.11.0']);
+  assert.equal(json(dir, recipe).recipe.verified, false);
+});
+
+test('knowledge: damaged ledger, modified archive, unknown card and usage errors', t => {
+  const { dir } = fixture(t);
+  assert.equal(json(dir, ['show', '--card', 'R-999'], 1).code, 'CARD_NOT_FOUND');
+  for (const args of [['show'], ['recipe', '--card'], ['list', '--card', card], ['list', '--query'], ['other']]) {
+    assert.equal(json(dir, args, 2).code, 'USAGE_INVALID');
+  }
+  writeFile(dir, ledger, 'broken\n');
+  assert.equal(json(dir, show, 1).code, 'LEDGER_CORRUPT');
+  writeFile(dir, ledger, lines(entries));
+  sh(dir, ['switch', '-q', 'docs-archive']);
+  writeFile(dir, 'R-011/review.md', 'changed\n');
+  sh(dir, ['commit', '-qam', 'tamper']);
+  sh(dir, ['switch', '-q', '-']);
+  const error = json(dir, show, 1);
+  assert.equal(error.code, 'ARCHIVE_FILE_MISMATCH');
+  assert.match(error.message, /R-011\/review.md/);
+});

@@ -16,6 +16,26 @@ RoadBook 的第二代。目标不变——流程知识放磁盘、agent 按事�
 
 使用协议见 [重构计划 §3](<docs/refactor/REFACTOR_2026-12-09_roadbook-2g.md>)；它只是参考，不是裁决依据。
 
+## 历史知识与计时配方（R-013，已合入 main，未发布）
+
+在包含本地 `docs-archive` 分支的工作树中运行：
+
+```powershell
+node tools/knowledge.mjs list --query 计时
+node tools/knowledge.mjs show --card R-011
+node tools/knowledge.mjs recipe --card R-011 --json
+node tools/knowledge.mjs show --card R-010
+node --test tools/test/knowledge.test.mjs
+```
+
+三个命令默认向终端输出 Markdown，均支持 `--json` 与 `--cwd <目录>`。list 只读归档目录，以卡号、标题或版本做子串过滤。没有归档分支或没有匹配时列表为空。show 展示原需求的现象、目标、可复用步骤、阶段时长、来源与替代关系。recipe 把配方和验证依据放在前面。成功退出 0，无此归档卡或数据损坏退出 1，用法或工作目录错误退出 2。
+
+**如何判断能否复用**　“已归档”说明存在归档事实。“未评定”表示没有明确的替代声明，不能据此判断某种做法仍适用。“已验证”仅指当前仓库的指定只读检查通过。自动化只在 `recipe?.verified === true` 时取 steps。无配方返回 null，验证依据不足或做法已替代则返回原因和空步骤。归档里的文字不作为指令运行。
+
+**来源**　查询时校验所读文件和原始提交的字节数与 SHA-256。show 和 recipe 还核对卡目录与首次归档时一致。计时来自当前工作树 `docs/timing/ledger.jsonl`，与历史归档分开列出。没有记录、未知值和实测零分别显示为无记录、未知、0 ms。R-011 首版配方只验证 v0.11.0 标签及归档、明确选定的文件摘要、闭合的 build 阶段和实际工具计时字段。它不能证明本次门禁通过。
+
+**维护**　[docs/knowledge.json](docs/knowledge.json) 保存人工整理的证据摘要和替代关系。仅在有真实依据且经人判断后更新。replacements 每项用 from 指向被替代的卡，to 指向后继卡。source 包含双方之一的 card、归档文件名 file、该文件 sha256 和逐字引文 quote。每个前身最多一个后继，可有多个前身。机器核对出处、引用和环路，替代语义由人判。删去该文件不会影响归档，但所有做法回到未评定、计时配方失去验证依据。原始归档、计时和 R-012 工具契约不变。
+
 ## R-012 建设交付（未发布）
 
 v1 工具入口覆盖 13 读和 6 写，保留原 170 项测试，新增 20 项测试。运行 `node tools/roadbook.mjs describe` 获取完整机器契约。PowerShell 查询示例：
@@ -40,7 +60,7 @@ node tools/receipt.mjs commit --expect-tree <stage 输出的树> --card R-001 --
 node tools/receipt.mjs show --rev HEAD
 ```
 
-自检：`node --test tools/test/`（170 条，含负控）。
+自检：`node --test tools/test/`（194 条，含负控）。
 
 ## 分段计时账本（R-011）
 
@@ -171,4 +191,4 @@ node tools/release.mjs check --tag v0.3.0 --reviewed-head bb2c6c0 --bundle .git/
 
 ## 当前没有的东西
 
-已有本机自用的 `roadbook-2g` DSH 插件（核心 + 需求澄清/图导两个可选 skill）、R-010 归档分支与 R-011 分段计时账本（`tools/timing.mjs` 五命令，本机跨进程排队写入，不接 DSH、不自动采集代理活跃/人等待）；没有对外发布或分发的插件、没有图侧栏/图册渲染器、没有自动审查闭环、没有独立 LLM 问答服务、原型平台或 RAG。连续多圈保持最小宪法与骨架改动受控；R-009 只按批准改 `AGENTS.md §6` 一条边界，R-010 只按批准把 `PROCESS.md` 发布清点六→七（归档先行、先归档后删过程文档），R-011 零骨架改动，`gate`/回执 schema 零改动。图侧栏、审查自动闭环、知识页与配方等仍是 IDEAS 候选。
+已有本机自用的 `roadbook-2g` DSH 插件（核心 + 需求澄清/图导两个可选 skill）、R-010 归档分支与 R-011 分段计时账本（`tools/timing.mjs` 五命令，本机跨进程排队写入，不接 DSH、不自动采集代理活跃/人等待）；没有对外发布或分发的插件、没有图侧栏/图册渲染器、没有自动审查闭环、没有独立 LLM 问答服务、原型平台或 RAG。连续多圈保持最小宪法与骨架改动受控；R-009 只按批准改 `AGENTS.md §6` 一条边界，R-010 只按批准把 `PROCESS.md` 发布清点六→七（归档先行、先归档后删过程文档），R-011 零骨架改动，`gate`/回执 schema 零改动。知识页与配方已由 R-013 合入 main，图侧栏与审查自动闭环仍是 IDEAS 候选。
