@@ -1,6 +1,6 @@
 # RoadBook 2G
 
-**状态**：**v0.11.0（2026-12-25）已发布**。R-011 分段计时账本交付宿主中立的只追加账本 `docs/timing/ledger.jsonl` 与 `tools/timing.mjs`，分记墙钟/代理活跃/人等待/工具/门禁四类时间，缺来源为未知不补零，不接 DSH、不改 `gate`/流程卡/归档格式；独立审查四轮通过，must-fix 0 / should 0 / nit 1 可选（N3 临时文件 GC 入池）。R-010 归档分支 `docs-archive` 现含 R-001–R-011 共 11 条，`v0.10.0` 起注解 tag 带 `Docs-Commit`。原 132 条 + R-010 27 条 + R-011 11 条，共 170 条测试。`node tools/gate.mjs` 是"完成"的唯一入口。版本与回滚见 [CHANGELOG.md](<CHANGELOG.md>)。
+**v0.12.0 · 2026-12-27**　R-012 发布版本化工具层，支持 13 读、6 写，写入默认关闭。[版本记录与回滚](CHANGELOG.md)
 
 ## 这是什么
 
@@ -16,7 +16,7 @@ RoadBook 的第二代。目标不变——流程知识放磁盘、agent 按事�
 
 使用协议见 [重构计划 §3](<docs/refactor/REFACTOR_2026-12-09_roadbook-2g.md>)；它只是参考，不是裁决依据。
 
-## R-012 建设交付（未发布）
+## R-012 工具层（v0.12.0）
 
 v1 工具入口覆盖 13 读和 6 写，保留原 170 项测试，新增 20 项测试。运行 `node tools/roadbook.mjs describe` 获取完整机器契约。PowerShell 查询示例：
 
@@ -40,7 +40,7 @@ node tools/receipt.mjs commit --expect-tree <stage 输出的树> --card R-001 --
 node tools/receipt.mjs show --rev HEAD
 ```
 
-自检：`node --test tools/test/`（170 条，含负控）。
+自检：`node --test tools/test/`（190 条，含负控）。
 
 ## 分段计时账本（R-011）
 

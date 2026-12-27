@@ -1,5 +1,16 @@
 # CHANGELOG
 
+## [0.12.0] - 2026-12-27
+
+R-012 把 RoadBook 的 13 个只读动作和 6 个写动作放进同一个版本化 JSON 接口。运行 `node tools/roadbook.mjs describe` 查看契约。写操作默认关闭，显式启用后仍需唯一请求编号。重复请求核对既有结果，归档恢复校验追加关系，计时账本临时文件保存在 Git 私有目录。
+
+- R-012.1–.8 从 `4d2abc9` 到 `9fc2bac`。工具层 `dae7030`、回归 `fc43dda`、可选 DSH 工具包 `e7ad90d`、审查 `bb28542`、修复与复审 `9fc2bac`。两个必须修复项已关闭。读适配器退出码、错误映射和测试覆盖仍有改进项。未验证 DSH 真机 PTC，不提供安装包。
+- R-012 通过 2-2 卡把任意命令执行排除在严格重试范围外。4-2 卡要求验证崩溃恢复。5-1 卡将请求流程和写入边界留在 [工具层设计](design/tool-layer.md)，完整审查见 `git show 257a17da476d3d09b8a849284e216d774f9c9d5e:R-012/review.md`。
+
+### 回滚
+
+仅在从 `v0.12.0` 创建的干净演练副本中执行 `git revert --no-commit v0.11.0..v0.12.0`。用 `git write-tree` 与 `git rev-parse 'v0.11.0^{tree}'` 核对。
+
 ## [0.11.0] - 2026-12-25
 
 第十一圈：分段计时账本——新增宿主中立的只追加账本 `docs/timing/ledger.jsonl` 与 `tools/timing.mjs`，用 `start / stop / log / exec / report` 把阶段墙钟、代理活跃、人等待、工具/门禁分开记。没有来源的时间保持 `null` / `unknown`，不补零、不猜测；`exec` 真实测量命令并保留子进程退出码。R-011 自用账本记录了一次真实 `build` 与经 `timing exec` 包装的全量 `gate`，代理活跃/人等待如实未知。本版不接 DSH，不改 `AGENTS.md`、`PROCESS.md`、`cards/`、`gate`、回执 schema、`flow`/`trace`/`archive`/`release`、插件或 `docs-archive` 格式；骨架改动仍为 3，既有 159 条测试零改动，新增 `timing.test.mjs` 11 条，共 170 条。
