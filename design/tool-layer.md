@@ -32,9 +32,9 @@ flowchart TD
 
 ## DSH 本机边界
 
-独立安装 [roadbook-2g-tools](../plugin/roadbook-2g-tools/README.md)，仅适配 desktop 0.4.0-alpha.1。通过本地目录安装后可单独启停或移除。配置 roadbookRoot 指向本机可信实现，allowWrites 缺省 false，开启后仅多注册一个工具。模型不能指定 cwd。宿主用会话工作目录投影检查项目与机器契约，子进程调用安装端 CLI。两工具按契约生成动作枚举、字段和说明，DSH 支持的 schema 子集只描述外层类型，动作必填、长度和正则等细节由同一个 v1 入口校验。成功返回 JSON，失败抛出带 code 的错误。PTC 下 gate.check 的自定义测试目录只能指向安装端 tools/test。
+统一包 `roadbook-2g` 的 `roadbook-2g-tools` 行（[说明](../plugin/roadbook-2g/tools/README.md)），随根包安装，可单独启停或移除；不再单独安装 `plugin/roadbook-2g-tools`。配置 `roadbookRoot` 缺省为本 bundle 所在 RoadBook checkout 根，可显式改为本机可信实现的绝对路径；`allowWrites` 缺省 false，开启后仅多注册一个工具。模型不能指定 cwd。宿主用会话工作目录投影检查本机执行与项目契约，子进程调用安装端 CLI。两工具按契约生成动作枚举、字段和说明，DSH 支持的 schema 子集只描述外层类型，动作必填、长度和正则等细节由同一个 v1 入口校验。成功返回 JSON，失败抛出带 code 的错误。PTC 下 gate.check 的自定义测试目录只能指向安装端 tools/test。
 
-离线命令为 `node --test tools/test/plugin-tool-layer.test.mjs`。按用户决定本轮未安装。宿主加载、SDK 可见性、PTC 查询、幂等写与复原仍待[真机验收](../plugin/roadbook-2g-tools/ACCEPTANCE.md)。
+离线命令为 `node --test tools/test/plugin-tool-layer.test.mjs` 与 `tools/test/plugin-unified.test.mjs`。宿主装载、七行状态与工具可见性以 R-014 审查单和 `STATE.md` 为准；完整 PTC SDK 可见性、幂等写与复原仍待[真机验收](../plugin/roadbook-2g/tools/ACCEPTANCE.md)。
 
 ## 动作与错误
 

@@ -20,7 +20,8 @@ async function project(ctx, execution, contract) {
   const session = execution?.agent?.session;
   let root;
   try {
-    const cwd = session && await ctx.workingDirectory.get(session);
+    if (!session || ctx.workingDirectory.host?.(session)) throw Error();
+    const cwd = await ctx.workingDirectory.get(session);
     if (!cwd || !path.isAbsolute(cwd)) throw Error();
     const r = await exec('git', ['rev-parse', '--show-toplevel'], { cwd, windowsHide: true, signal: execution.signal });
     root = r.stdout.trim();
@@ -130,7 +131,7 @@ function definition(ctx, home, contract, kind) {
 }
 
 export function apply(ctx, config = {}) {
-  const home = config.roadbookRoot ?? fileURLToPath(new URL('../../', import.meta.url));
+  const home = config.roadbookRoot ?? fileURLToPath(new URL('../../../', import.meta.url));
   if (!path.isAbsolute(home)) throw failure('NOT_ROADBOOK_REPO', 'Set an absolute roadbookRoot');
   const contract = readContract(home);
   if (contract.contractVersion !== 1) throw failure('UNSUPPORTED_CONTRACT_VERSION', 'RoadBook v1 required');

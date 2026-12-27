@@ -1,12 +1,12 @@
 # 本机 DSH 插件：roadbook-2g
 
-> R-009 留存设计。实现位于 [`plugin/roadbook-2g/`](../plugin/roadbook-2g/README.md)；本文记录真实宿主契约、三行生命周期、核心加载判定、可选扩展接入方式与真机证据。
+> R-009 留存设计；R-014 收尾（第 9 节）扩展为统一包七行。实现位于 [`plugin/roadbook-2g/`](../plugin/roadbook-2g/README.md)；本文记录真实宿主契约、生命周期、核心加载判定、扩展接入方式与真机证据。
 
 ## 1. 范围与不做什么
 
 RoadBook 2G 通过一个**自用、私有、纯 Node ESM、零第三方运行时依赖**的 DSH bundle 装入本机 desktop profile。它为「用 RoadBook 开发本机其他项目」提供第一步：核心工作法作为 skill 持久可用，开发意图回合自动加载，不依赖当前仓库是 RoadBook 自身。
 
-它**不**：做动作闸/工具拦截/deny、增加工具、写目标项目或会话日志自定义事件、建遥测/定时器/独立常驻服务、把 2G 的 `gate`/回执/卡库搬进任意项目、提供图侧栏/渲染/审查自动触发、对外发布或分发。
+R-009 的核心与两个可选 skill 行**不**：做动作闸/工具拦截/deny、增加工具、写目标项目或会话日志自定义事件、建遥测/定时器/独立常驻服务、把 2G 的 `gate`/回执/卡库搬进任意项目、提供图侧栏/渲染/审查自动触发、对外发布或分发。R-014 收尾并入的 Tools、Preview、Review、圈迹四行边界见第 9 节。
 
 ## 2. 已实查宿主契约（R-009 实查 DSH 0.3.0-rc.4；R-012.3 复核 0.4.0-alpha.1，desktop profile）
 
@@ -18,7 +18,7 @@ RoadBook 2G 通过一个**自用、私有、纯 Node ESM、零第三方运行时
 - **常驻提示**：`systemPrompt.section({name, order, interpolate:false, text:(assembleContext)=>string})`；核心用 `name:'roadbook-2g'`、`order:700`（位于策略段之后、工具段之前），空串即不贡献内容。读 `assembleContext.session`（并兼容 v1 的 `context.agent.session` 形状），再用上述当前目录解析。
 - **可见面**：优先读 `session.surface.nodes` + `session.eventAt(seq)`；可见面任一事件数据的原始正文含固定标记 `<!-- roadbook-2g:core -->` 即视为已有指导（包括原生 `skill` 工具载入产生的 `tool/result`），也认 `type:'user/message'` 且 `source.kind==='skill-invocation' && source.name==='roadbook'`。读不到 surface 时退回 `session.snapshotEvents()`/`session.events` 是否曾注入（来源或正文标记，保守不重复）。不依赖日志里的历史存在来判断压缩后的可见性。
 
-## 3. 三行职责与生命周期
+## 3. R-009 三行职责与生命周期
 
 ```mermaid
 flowchart LR
@@ -72,7 +72,7 @@ flowchart LR
 
 三份正文由 `lib/skills.mjs` 的元数据与 `loadSkillDefinition` 读取；各入口只注册自己的 skill。可选扩展**不自动注入、不复制核心正文、不挂监听器**；关闭即撤销注册，启用恢复。
 
-**后续扩展接入方式**（图侧栏 R-010、审查自动触发等）：优先新增独立 Host 行（新入口 + 新 id + 独立 `cordis.patch.yml` 行），必要时使用官方 UI slot/React 组件，不复用核心行开关；只通过公开的 `skills`/`events`/`systemPrompt`/`slots` 等契约接入；新行失效不得拖死核心；若要写文件/联网/新权限，按红线另批。不要把新扩展直接塞进 `index.js` 的 `apply`。
+**后续扩展接入方式**：初版设想是每项扩展单独配 `cordis.patch.yml`；R-014 收尾改为同一 bundle 内新增独立行（新入口 + 新 id），客户端组件用带 `dsh.client` 的嵌套 `package.json`，仍不复用核心行开关、只通过公开的 `skills`/`events`/`systemPrompt`/`slots`/`documentPreviews`/`tools` 等契约接入；新行失效不得拖死核心；写文件/联网/新权限按红线另批。不要把新扩展直接塞进 `index.js` 的 `apply`。最终装配见第 9 节。
 
 ## 6. 真机验证记录（2026-12-21，desktop profile）
 
@@ -100,3 +100,54 @@ flowchart LR
 - **改动**：`plugin/roadbook-2g/package.json` 版本 `0.1.0 → 0.1.1`、`engines.dsh` `^0.3.0-rc.4 → ^0.4.0-alpha.1`；`tools/test/plugin-package.test.mjs` 的版本要求断言同步。未改 `index.js`/`lib/*`/三份 skill/`cordis.patch.yml`。
 - **真机复核**：`plugin_manager list_bundles` 中 `roadbook-2g@0.1.1` 无 `error`、三行恢复；`plugin_manager set_bundle(target:"roadbook-2g", enabled:true)` → `application:"applied", warnings:[]`。`list_plugins` 读回 `include:roadbook-2g`（`roadbook-2g`）、`include:roadbook-2g-clarify`（`roadbook-2g/clarify`）、`include:roadbook-2g-diagram`（`roadbook-2g/diagram`）三行 `enabled:true, fiberPhase:"active"`；`cordis_inspect Config.listConfigs(name:"roadbook-2g")` 见 `include:roadbook-2g`；随后本会话技能目录实际出现 `roadbook`、`roadbook-clarify`、`roadbook-diagram`，并出现 `[roadbook-2g]` 常驻微提示。`agent/pre-step` 的模型消息自动注入仍只由离线契约覆盖，本轮未发真实新开发消息核验模型收到的消息，不写为真机 pre-step 实测。
 - **回退**：`0.4.0-alpha.1` 下退回旧版 `0.1.0` 清单会再次被 `incompatible-version` 拒绝；要回退到 `0.3.x` 需同时回退插件版本与宿主版本。适配本身未动持久状态，卸载/重新启用走 `plugin_manager` 正常入口。
+
+## 9. R-014 收尾：统一包七行（2026-12-27）
+
+R-010 之后新增的 Tools（R-012）、Preview 与 Review（R-014）以及原独立视图插件「RoadBook 圈迹」并入同一本地 bundle。包根 `plugin/roadbook-2g/` 是唯一源码目录与安装入口，版本 `0.2.0`；原顶层 `plugin/roadbook-2g-tools/`、`plugin/roadbook-2g-preview/`、`plugin/roadbook-2g-review/` 合并后删除（git 历史保留）。不发布，不安装第三方依赖，不动 R-012/R-013 遗留裁决与 Sync 预研。
+
+### 9.1 七行装配
+
+| 行 id | patch 里的模块 | 默认 | 要点 |
+| :-- | :-- | :--: | :-- |
+| `roadbook-2g` | `roadbook-2g` | 启用 | 核心 skill、pre-step 注入、每轮微提示；能力与第 3 节一致 |
+| `roadbook-2g-clarify` | `roadbook-2g/clarify` | 启用 | 仅澄清 skill |
+| `roadbook-2g-diagram` | `roadbook-2g/diagram` | 启用 | 仅图导 skill |
+| `roadbook-2g-tools` | `roadbook-2g/tools` | 启用，只读 | `allowWrites:false` 只注册 `roadbook_query`；`roadbookRoot` 缺省为 bundle 所在 checkout 根；本机执行才工作 |
+| `roadbook-2g-preview` | `./preview/index.js` + 客户端 `preview/client.js` | 启用 | 右栏文档预览扩展；宿主解析为 `node_modules/roadbook-2g/preview/index.js` 文件 URL |
+| `roadbook-2g-review` | `roadbook-2g/review` | 关闭 | 行 `disabled:true`、配置 `enabled:false`、`roadbookRoot:""`；显式启用并给绝对路径才注册工具 |
+| `roadbook-2g-trace` | `./trace/index.js` + 客户端 `trace/client.js` | 启用 | 左栏「圈迹」入口、主区页与只读路由 `/roadbook-trace/trace` |
+
+`preview` 与 `trace` 各保留一份嵌套 `package.json`，只声明 `name`、与根一致的 `version`、`engines` 和 `dsh.client`（`platform:web`、`./client` 导出）；两包都没有 `dsh.bundle.patch`，不是可单独安装的 bundle。`tools` 与 `review` 直接通过根包 `exports` 暴露，不再有自己的 `package.json`。七行由 DSH 原生 bundle 机制平铺显示在 Plugins 列表，不承诺树状嵌套。
+
+**宿主元数据限制（DSH `0.4.0-rc.1` 实查）**：`readPluginMeta` 对以 `./` 或 `file:` 开头的行返回 `undefined`，而客户端模块定位要求 preview/trace 行保持路径式模块（子路径导出会让 `locatePkgJson` 找不到包根、无法加载各自客户端）。因此这两行在 Plugins 列表按模块名回退显示、没有本地化标题/描述/图标；嵌套 `locale/*.json` 与 `icon.svg` 只保留为包资源，不声称宿主已读取。核心、澄清、图导、Tools、Review 五行按包名或子路径导出可读本地化元数据。`plugin-unified.test.mjs` 只断言七行包内 locale/icon 资源齐全，不把资源存在说成宿主已显示。
+
+### 9.2 真机宿主验证（2026-12-27，DSH `0.4.0-rc.1`，desktop profile）
+
+以下均为对正在运行的宿主调用只读检查或经用户确认的行开关，不是模拟：
+
+1. `plugin_manager list_bundles`：`roadbook-2g@0.2.0` 有且仅有上表七行；`preview` 与 `trace` 被宿主解析为 `file:///C:/Users/Administrator/.dsh/profiles/desktop/node_modules/roadbook-2g/<part>/index.js`；旧独立圈迹 `@dsh-local/view-fd73c2d8-e357-4ed5-a565-347c2cf085fd` 已不在列表（bundle 总数 51 → 50）。
+2. `plugin_manager list_plugins`：`include:roadbook-2g`、`-clarify`、`-diagram`、`-tools`、`-preview`、`-trace` 六行 `enabled:true, fiberPhase:"active"`；`include:roadbook-2g-review` 为 `enabled:false, fiberPhase:null`。旧圈迹没有留下任何行。
+3. `cordis_inspect(client, Slots.listSubTree)`：`sidebar.panellist` 与 `main` 各只有一条 `view-fd73c2d8-roadbook-trace` 且 `active:true`（由统一包 `roadbook-2g-trace` 客户端注册）；`sidebar.right.tab.document` 出现 `key:"roadbook-2g-preview", active:true`，原生 text/markdown/html/image/pdf/office/excel/code 预览仍在。只证明客户端模块已加载并完成槽位注册，不等于视觉验收。
+4. `cordis_inspect(host, Tool.listTools)`：143 个工具中有 `roadbook_query`，没有 `roadbook_write` 与 `roadbook_review_handoff`；实际调用 `roadbook_query` 两次（`timing.report` card R-014 与 `docs.doctor`）都返回 `contractVersion:1, ok:true`。
+5. 逐行开关与环境清理：
+   - 关闭 `include:roadbook-2g-trace` → `sidebar.panellist` 的 `view-fd73c2d8-roadbook-trace` 消失；重新启用 → 恢复 `active:true`。
+   - 关闭 `include:roadbook-2g-preview` → `sidebar.right.tab.document` 的 `roadbook-2g-preview` 消失，原生八项预览保留；重新启用 → 恢复 `active:true`。
+   - 关闭 `include:roadbook-2g-tools` → `Tool.listTools` 从 143 变 142，`roadbook_query` 消失；重新启用 → 工具 schema 回到本会话，随后 `roadbook_query` 调用成功。
+   - 每次 `set_plugin` 返回 `application:"applied", warnings:[]`。`roadbook-2g-review` 未启用，未注册复查工具；未触发自动审查。
+6. 宿主元数据边界：`readPluginMeta('./preview/index.js', profile/package.json)` 与对 `file:///…/trace/index.js` 的同类调用返回 `undefined`；两项按模块名回退显示。功能、槽位与开关以上述宿主证据为准，不把嵌套 locale 资源当作已显示的标题/图标。
+
+### 9.3 迁移、备份与回退
+
+- 旧独立圈迹的备份在仓库 Git 私有目录 `.git/backups/roadbook-2g-trace-pre-unify-2026-12-27/`：`created-plugin/`（11 个原插件文件）、`profile/`（`package.json`、`cordis.patch.yml`、`cordis.yml`、`pnpm-lock.yaml`）与 `SHA256SUMS.txt`，共 15 条记录；复核 15/15 哈希一致，清单文件 SHA-256 为 `d3eef85e3a9865068742e36d6ee19e2eab22efc99e07036e807723a65d5e8d16`。原 `created-plugins/fd73c2d8-e357-4ed5-a565-347c2cf085fd` 源目录未删除。
+- 备份验证后执行 `plugin_manager remove_bundle(target="@dsh-local/view-fd73c2d8-e357-4ed5-a565-347c2cf085fd")`，返回 `changed:true, application:"applied", warnings:[]`；桌面 profile `package.json` 不再含旧圈迹依赖，只剩 `roadbook-2g` link。
+- 回退旧圈迹：用 `plugin_manager install_bundle` 指向原 `created-plugins/fd73c2d8-…` 目录（或备份里的 `created-plugin/`）重新安装；若需完全回到迁移前，再停用统一包 trace 行并恢复备份的 profile 配置。统一包内回退只需关闭对应行或 `git revert` R-014 收尾提交；插件没有自有持久状态，审查日志留在目标仓库实际 Git 目录，不受卸载影响。
+
+### 9.4 真实数据与模拟调用（非用户界面观察）
+
+- **真实数据经插件路由**：在 Node 中导入 `plugin/roadbook-2g/trace/index.js`，用假 `webServer` 接收 `apply` 注册的同一只读路由处理器，不传 `repoRoot`（走默认本仓库根）。`GET` 返回 200，耗时约 41.8 秒，`ok:true, available:true`；`round.id:"R-014"`，七段键顺序 `idea/requirement/build/review/release/version/next`，状态 `missing/artifact/artifact/missing/missing/missing/artifact`；`gate` 为 `exitCode:0, tests 222/222, receipts 130/130`，历史 13 条，`command:"node tools/trace.mjs --json"`，`exitCode:0`；调用清理后注册的路由变回 `null`。这证明插件用真实 `tools/trace.mjs` 数据能产出面板负载，但不是浏览器页面观察。
+- **HTTP 边界**：直接用 `curl` 访问 `http://127.0.0.1:51951/roadbook-trace/trace` 返回 `401 unauthorized`（宿主对等端认证，未绕过）。经认证的浏览器页面调用未单独取证。
+- **自动化契约**：`tools/test/plugin-unified.test.mjs` 检查唯一安装入口、七行顺序/默认值/包内 locale 与图标资源/单一源码目录；`tools/test/plugin-trace.test.mjs` 用临时假项目和假的 `trace.mjs` 覆盖正常七段/门禁/历史、HEAD 200、POST 405 带 `Allow`、缺失、工具失败、不可读、目录不符与卸载，并用假模块加载器验证客户端 factory 标识、主区/左栏槽位、语言字典与卸载清理；`tools/test/plugin-tool-layer.test.mjs` 增加缺省只读、默认 `roadbookRoot` 与非本机 `workingDirectory.host` 拒绝（不读 cwd、不启动 CLI）测试；`tools/test/dsh-compat.test.mjs` 与 `tools/test/review-loop.test.mjs` 覆盖 Review 入口只在 `enabled:true` 且给出绝对 `roadbookRoot` 时注册工具。完整门禁读数见审查单与 `STATE.md`。
+
+### 9.5 未做的界面观察（留待用户验收）
+
+Computer Use 对 DSH desktop 的访问申请超时未获授权，本轮没有截图或肉眼核对 Plugins 列表标题/图标、左栏「圈迹」入口外观、圈迹页面排版与右栏预览切换。上面的槽位/工具清点只证明运行期注册与清理，不替代界面观察；这些项明确留待用户验收。

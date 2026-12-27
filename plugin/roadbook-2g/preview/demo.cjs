@@ -1,4 +1,4 @@
-// node plugin/roadbook-2g-preview/demo.cjs <new-file.html>
+// node plugin/roadbook-2g/preview/demo.cjs <new-file.html>
 const fs = require('node:fs');
 const path = require('node:path');
 const target = process.argv[2];

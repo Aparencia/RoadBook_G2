@@ -9,3 +9,17 @@
       name: roadbook-2g/clarify
     - id: roadbook-2g-diagram
       name: roadbook-2g/diagram
+    - id: roadbook-2g-tools
+      name: roadbook-2g/tools
+      config:
+        allowWrites: false
+    - id: roadbook-2g-preview
+      name: ./preview/index.js
+    - id: roadbook-2g-review
+      name: roadbook-2g/review
+      disabled: true
+      config:
+        enabled: false
+        roadbookRoot: ""
+    - id: roadbook-2g-trace
+      name: ./trace/index.js

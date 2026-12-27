@@ -13,7 +13,7 @@ const reviewPrompt = [
 ].join('\n');
 
 export function apply(ctx, config = {}) {
-  if (config.enabled !== true) return;
+  if (config.enabled !== true || typeof config.roadbookRoot !== 'string' || !path.isAbsolute(config.roadbookRoot)) return;
   const controller = new AbortController();
   ctx.effect(() => () => controller.abort());
   ctx.effect(() => ctx.tools.register({

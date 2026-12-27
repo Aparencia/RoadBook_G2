@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { makeRepo, scriptPath, writeFile } from './helpers.mjs';
-import { apply } from '../../plugin/roadbook-2g-tools/index.js';
+import { apply } from '../../plugin/roadbook-2g/tools/index.js';
 import { getContract, invokeRoadbook } from '../lib/tool-layer.mjs';
 
 function project(t) {
@@ -66,5 +66,44 @@ test('DSH explicit write reuses the v1 journal and refuses missing project, inva
   assert.deepEqual(await tool.execute(write, execution), { ...first, replayed: true });
   assert.equal(fs.readFileSync(path.join(cwd, 'docs/timing/ledger.jsonl'), 'utf8').trim().split('\n').length, 1);
   dispose();
+  assert.equal(tools.size, 0);
+});
+
+test('统一包工具行：缺省配置只注册只读工具，roadbookRoot 缺省指向本仓库', async () => {
+  const repo = path.resolve(scriptPath('..'));
+  const tools = new Map(), effects = [];
+  const session = {};
+  const execution = { agent: { session }, signal: new AbortController().signal };
+  apply({
+    tools: { register(tool) { tools.set(tool.name, tool); return () => tools.delete(tool.name); } },
+    workingDirectory: { get(s) { assert.equal(s, session); return repo; } },
+    effect(fn) { effects.push(fn()); },
+  }, {});
+  assert.deepEqual([...tools.keys()], ['roadbook_query']);
+  const output = await tools.get('roadbook_query').execute(query, execution);
+  assert.equal(output.contractVersion, 1);
+  assert.equal(output.ok, true);
+  assert.equal(output.action, 'timing.report');
+  assert.deepEqual(output.data, invokeRoadbook(query, { cwd: repo }).envelope.data);
+  effects.forEach(fn => fn());
+  assert.equal(tools.size, 0);
+});
+
+test('非本机执行：workingDirectory.host 非空时拒绝且不读取 cwd、不启动 CLI', async () => {
+  const tools = new Map(), effects = [];
+  let getCalls = 0;
+  const session = {};
+  apply({
+    tools: { register(tool) { tools.set(tool.name, tool); return () => tools.delete(tool.name); } },
+    workingDirectory: {
+      host(s) { assert.equal(s, session); return { id: 'remote' }; },
+      get() { getCalls++; return process.cwd(); },
+    },
+    effect(fn) { effects.push(fn()); },
+  }, {});
+  const execution = { agent: { session }, signal: new AbortController().signal };
+  await assert.rejects(tools.get('roadbook_query').execute(query, execution), { code: 'NOT_ROADBOOK_REPO' });
+  assert.equal(getCalls, 0);
+  effects.forEach(fn => fn());
   assert.equal(tools.size, 0);
 });

@@ -1,15 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import preview from '../../plugin/roadbook-2g-preview/client.js';
-import { apply } from '../../plugin/roadbook-2g-review/index.js';
+import preview from '../../plugin/roadbook-2g/preview/client.js';
+import { apply } from '../../plugin/roadbook-2g/review/index.js';
 import { scriptPath } from './helpers.mjs';
 
-test('两个独立包只声明已核对接口的 alpha.1 和 alpha.2', () => {
-  for (const name of ['preview','review']) {
-    const pkg = JSON.parse(fs.readFileSync(scriptPath('../plugin/roadbook-2g-'+name+'/package.json'), 'utf8'));
-    assert.deepEqual(pkg.engines.dsh.split(' || '), ['0.4.0-alpha.1','0.4.0-alpha.2']);
-    assert.equal(pkg.dsh.bundle.patch, './cordis.patch.yml');
+test('单一安装入口声明 DSH 兼容范围，客户端不另装 bundle', () => {
+  const pkg = JSON.parse(fs.readFileSync(scriptPath('../plugin/roadbook-2g/package.json'), 'utf8'));
+  assert.equal(pkg.engines.dsh, '^0.4.0-alpha.1');
+  assert.equal(pkg.dsh.bundle.patch, './cordis.patch.yml');
+  for (const name of ['preview', 'trace']) {
+    const sub = JSON.parse(fs.readFileSync(scriptPath('../plugin/roadbook-2g/'+name+'/package.json'), 'utf8'));
+    assert.equal(sub.engines.dsh,pkg.engines.dsh);
+    assert.equal(sub.dsh.bundle,undefined);
+    assert.equal(sub.exports['./client'],'./client.js');
   }
 });
 
@@ -49,4 +53,17 @@ test('alpha.2 工作目录指向其他执行主机时不派发，即使工具参
   };
   apply(ctx, { enabled: true, roadbookRoot: process.cwd() });
   await assert.rejects(tool.execute({}, { agent: { session: {} }, signal: new AbortController().signal }), /NO_ADAPTER/);
+});
+
+test('Review 仅在启用且给出绝对 roadbookRoot 时注册工具，否则不注册', async () => {
+  const { apply: applyReview } = await import('../../plugin/roadbook-2g/review/index.js');
+  const registered = [];
+  const ctx = { effect: fn => fn(), tools: { register: definition => { registered.push(definition); } } };
+  for (const config of [undefined, {}, { enabled: false, roadbookRoot: process.cwd() }, { enabled: true }, { enabled: true, roadbookRoot: '' }, { enabled: true, roadbookRoot: 'relative/root' }]) {
+    applyReview(ctx, config);
+    assert.equal(registered.length, 0, JSON.stringify(config));
+  }
+  applyReview(ctx, { enabled: true, roadbookRoot: process.cwd() });
+  assert.equal(registered.length, 1);
+  assert.equal(registered[0].name, 'roadbook_review_handoff');
 });

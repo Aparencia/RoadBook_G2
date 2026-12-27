@@ -5,7 +5,7 @@ import path from 'node:path';
 import { makeRepo, headSha, sh, writeFile, scriptPath } from './helpers.mjs';
 
 async function fixture(t) {
-  const { handoff } = await import('../../plugin/roadbook-2g-review/review.js');
+  const { handoff } = await import('../../plugin/roadbook-2g/review/review.js');
   const root = makeRepo();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   for (const file of ['verify.mjs','receipt.mjs','stage.mjs','commit.mjs','lib/commit.mjs','lib/stage.mjs','lib/git.mjs','lib/receipts.mjs']) {
@@ -77,7 +77,7 @@ test('待裁决重启与重复交接不重发，未授权不得写项目', async
 
 test('新发现、重复问题和达到轮次上限均停止，取消后不再派发', async t => {
   const { run, seen, head, finding } = await fixture(t);
-  const { nextPhase } = await import('../../plugin/roadbook-2g-review/review.js');
+  const { nextPhase } = await import('../../plugin/roadbook-2g/review/review.js');
   assert.equal(nextPhase(2, [finding], [finding]), 'repeated');
   assert.equal(nextPhase(2, [finding], [{ ...finding, line: 2 }]), 'new-findings');
   assert.equal(nextPhase(3, [finding], [finding]), 'limit');
@@ -94,7 +94,7 @@ test('派发失败不自审，重复请求只回报中断', async t => {
 });
 
 test('DSH 适配器默认关闭，拒绝继承会话的提供方', async t => {
-  const { apply } = await import('../../plugin/roadbook-2g-review/index.js');
+  const { apply } = await import('../../plugin/roadbook-2g/review/index.js');
   const { root } = await fixture(t);
   let tool;
   const ctx = { tools: { register: x => { tool = x; } }, effect: fn => fn(),
@@ -134,7 +134,7 @@ test('复审出现新发现交还人工，同一新头再次交接不重复派�
 });
 
 test('DSH 本机会话经工具交接，两次提问之间只派发获批修复，复审不继承作者消息', async t => {
-  const { apply } = await import('../../plugin/roadbook-2g-review/index.js');
+  const { apply } = await import('../../plugin/roadbook-2g/review/index.js');
   const { root, head, finding } = await fixture(t);
   const base = sh(root, ['rev-parse','HEAD^']).trim();
   const agent = { session: { id: 'author', messages: ['AUTHOR_ONLY_MARKER'] } };

@@ -1,3 +1,6 @@
 {"type":"phase_start","id":"t-my15axyx-1f7bea3b","card":"R-011","phase":"build","at":"2026-12-24T05:53:04.376Z"}
 {"type":"interval","id":"t-my15l43f-12a2411d","card":"R-011","phase":"build","kind":"tool_gate","start":"2026-12-24T05:53:07.853Z","end":"2026-12-24T06:00:58.874Z","source":"timing:exec","label":"gate","exitCode":0}
 {"type":"phase_end","id":"t-my15l6ws-3dd340f4","card":"R-011","phase":"build","at":"2026-12-24T06:01:02.522Z","closes":"t-my15axyx-1f7bea3b"}
+{"type":"phase_start","id":"t-c4062211-2045-475f-b03c-7500cf0c0c7d","card":"R-014","phase":"sync-probe","at":"2026-12-27T05:57:40.039Z"}
+{"type":"interval","id":"t-13c0f94d-bbe4-44d0-9c5d-256ccec56774","card":"R-014","phase":"sync-probe","kind":"tool_gate","start":"2026-12-27T05:57:40.275Z","end":"2026-12-27T05:57:41.985Z","source":"timing:exec","label":"roundtrip","exitCode":0}
+{"type":"phase_end","id":"t-4b5cb810-c050-4b53-8c9d-a6029c77ec29","card":"R-014","phase":"sync-probe","at":"2026-12-27T05:57:42.186Z","closes":"t-c4062211-2045-475f-b03c-7500cf0c0c7d"}

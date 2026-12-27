@@ -1,28 +1,21 @@
 {
   "name": "roadbook-2g-preview",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "commonjs",
   "license": "UNLICENSED",
   "engines": {
-    "dsh": "0.4.0-alpha.1 || 0.4.0-alpha.2",
+    "dsh": "^0.4.0-alpha.1",
     "node": ">=22.0.0"
   },
   "exports": {
     ".": "./index.js",
     "./package.json": "./package.json",
-    "./client": "./client.js"
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
   },
-  "files": [
-    "*.js",
-    "demo.cjs",
-    "README.md",
-    "cordis.patch.yml"
-  ],
   "dsh": {
-    "bundle": {
-      "patch": "./cordis.patch.yml"
-    },
     "client": {
       "inject": [
         "@deepseek-ai/dsh-client-ui-sidebar-documentpreview"

@@ -22,15 +22,15 @@ test('R-009 bundle：package.json 是私有纯 ESM 本地包，无第三方依�
   assert.equal(pkg.dependencies, undefined);
   assert.equal(pkg.devDependencies, undefined);
   assert.equal(pkg.scripts, undefined);
-  assert.equal(pkg.dsh?.client, undefined, '本轮是 Host-only，不装客户端 UI');
-  for (const key of ['.', './clarify', './diagram', './package.json', './locale/*.json', './icon', './clarify/locale/*.json', './clarify/icon', './diagram/locale/*.json', './diagram/icon']) {
+  assert.equal(pkg.dsh?.client, undefined, '根包不装客户端 UI；客户端清单在 preview/trace 的嵌套 package.json');
+  for (const key of ['.', './clarify', './diagram', './package.json', './locale/*.json', './icon', './clarify/locale/*.json', './clarify/icon', './diagram/locale/*.json', './diagram/icon', './tools', './tools/locale/*.json', './tools/icon', './review', './review/locale/*.json', './review/icon']) {
     assert.ok(pkg.exports && key in pkg.exports, `exports 缺 ${key}`);
   }
   for (const value of Object.values(pkg.exports)) {
     const rel = value.replace(/^\.\//, '').replace('*', 'zh');
     assert.ok(fs.existsSync(path.join(pkgDir, rel)), `export 目标不存在：${value}`);
   }
-  for (const required of ['index.js', 'clarify.js', 'diagram.js', 'cordis.patch.yml', 'lib', 'skills', 'locale', 'icon.svg', 'docs', 'README.md']) {
+  for (const required of ['index.js', 'clarify.js', 'diagram.js', 'cordis.patch.yml', 'lib', 'skills', 'locale', 'icon.svg', 'docs', 'README.md', 'tools', 'preview', 'review', 'trace']) {
     assert.ok(pkg.files?.includes(required), `files 缺 ${required}`);
   }
   for (const required of ['index.js', 'clarify.js', 'diagram.js', 'cordis.patch.yml', 'lib/skills.mjs', 'skills/roadbook/SKILL.md', 'skills/roadbook-clarify/SKILL.md', 'skills/roadbook-diagram/SKILL.md', 'locale/zh.json', 'locale/en.json', 'icon.svg', 'docs/DETAIL.md', 'README.md']) {
@@ -38,7 +38,7 @@ test('R-009 bundle：package.json 是私有纯 ESM 本地包，无第三方依�
   }
 });
 
-test('R-009 bundle：cordis.patch.yml 恰插入三个默认启用的独立行', () => {
+test('R-009 bundle：cordis.patch.yml 七行保留原三个默认启用的独立入口', () => {
   const yaml = readText('cordis.patch.yml');
   assert.match(yaml, /^-\s+insert:\s*$/m);
   const rows = [...yaml.matchAll(/^\s{4}-\s+id:\s*(\S+)\s*\n\s{6}name:\s*(\S+)/gm)].map((match) => [match[1], match[2]]);
@@ -46,12 +46,16 @@ test('R-009 bundle：cordis.patch.yml 恰插入三个默认启用的独立行', 
     ['roadbook-2g', 'roadbook-2g'],
     ['roadbook-2g-clarify', 'roadbook-2g/clarify'],
     ['roadbook-2g-diagram', 'roadbook-2g/diagram'],
+    ['roadbook-2g-tools', 'roadbook-2g/tools'],
+    ['roadbook-2g-preview', './preview/index.js'],
+    ['roadbook-2g-review', 'roadbook-2g/review'],
+    ['roadbook-2g-trace', './trace/index.js'],
   ]);
-  assert.doesNotMatch(yaml, /disabled\s*:\s*true|enabled\s*:\s*false/, '三行默认启用，可独立关');
-  assert.equal((yaml.match(/\bid:\s*/g) ?? []).length, 3);
+  assert.doesNotMatch(yaml.split("    - id: roadbook-2g-tools")[0], /disabled\s*:\s*true|enabled\s*:\s*false/, '三行默认启用，可独立关');
+  assert.equal((yaml.match(/\bid:\s*/g) ?? []).length, 7);
 });
 
-test('R-009 bundle：中英 locale、三行图标与插件 README/DETAIL 有效且有实质内容', () => {
+test('R-009 bundle：中英 locale、三行图标保留与插件 README/DETAIL 有效且有实质内容', () => {
   for (const locale of ['zh', 'en']) {
     const root = readJson(`locale/${locale}.json`);
     assert.ok(root.meta?.title?.length > 0 && root.meta?.description?.length > 50);

@@ -12,7 +12,7 @@ const nonempty = x => typeof x === 'string' && x.trim().length > 0;
 const read = p => JSON.parse(fs.readFileSync(p, 'utf8'));
 const validPath = s => nonempty(s) && !/[\x00-\x1f\\:*?"<>|]/.test(s) &&
   !s.split('/').some(x => !x || x === '.' || x === '..' || x.toLowerCase() === '.git');
-const protectedFile = /^(?:AGENTS\.md|PROCESS\.md|tools\/(?:gate\.mjs|batch\.mjs|lib\/(?:receipts|batch)\.mjs)|docs\/reviews\/|STATE\.md|plugin\/roadbook-2g-review\/)/i;
+const protectedFile = /^(?:AGENTS\.md|PROCESS\.md|tools\/(?:gate\.mjs|batch\.mjs|lib\/(?:receipts|batch)\.mjs)|docs\/reviews\/|STATE\.md|plugin\/roadbook-2g(?:-review)?\/)/i;
 
 export function nextPhase(round, previous, current) {
   if (current.length === 0 || round === 1) return 'waiting';

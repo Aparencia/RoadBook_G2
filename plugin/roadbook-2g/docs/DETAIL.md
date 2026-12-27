@@ -1,11 +1,15 @@
 # roadbook-2g 详情
 
-RoadBook 2G 的本机 DSH 插件包：一个默认启用的核心行，加上两个可独立开关的可选 skill 扩展。
+RoadBook 2G 的本机 DSH 插件包（`0.2.0`）：一个本地 bundle、统一版本、七行独立开关。插件列表里平铺显示，不展示为树状嵌套。
 
 - **核心 `roadbook-2g`**：在任意 git 项目的开发意图回合自动注入 `roadbook` 工作法，上下文压缩 shadow 后重新注入，并每轮显示极短 `[roadbook-2g]` 常驻提醒。
-- **可选 `roadbook-2g-clarify`**：只在启用时提供 `roadbook-clarify` 需求澄清 skill（R-008 精简自包含协议）。
-- **可选 `roadbook-2g-diagram`**：只在启用时提供 `roadbook-diagram` 图导 skill（R-007 精简自包含协议）。
+- **可选 `roadbook-2g-clarify`**：只在启用时提供 `roadbook-clarify` 需求澄清 skill。
+- **可选 `roadbook-2g-diagram`**：只在启用时提供 `roadbook-diagram` 图导 skill。
+- **`roadbook-2g-tools`**：默认只读注册 `roadbook_query`；只有显式 `allowWrites:true` 才注册 `roadbook_write`，只服务本机 RoadBook 工作树。
+- **`roadbook-2g-preview`**：右栏「RoadBook · 图文」只读预览，只接收宿主交付的当前项目文档。
+- **`roadbook-2g-review`**：默认关闭；显式启用并配置绝对 `roadbookRoot` 后才提供 `roadbook_review_handoff`，由人裁决修复与复审。
+- **`roadbook-2g-trace`**：左栏「RoadBook 圈迹」只读页，读取受信 RoadBook 工作树里的 `node tools/trace.mjs --json`，展示七段、门禁与历史圈。
 
-它只读并只注入指导：不拦截或改写工具，不新增工具，不写目标项目或遥测文件，不建独立常驻服务。不把 RoadBook 仓库的 gate/回执脚本自动复制到其他项目。
+它不对外分发、不安装第三方依赖、不建独立常驻服务，也不把 RoadBook 仓库的 gate/回执脚本自动复制到其他项目。
 
-安装：在 DSH 中通过 `plugin_manager install_bundle` 指向本包目录。配置：核心行支持 `mode`（keyword/always/off）、`includeSubagents`、`banner`、`keywords`、`suppressKeywords`。停用：在 Plugins 面板独立关闭对应行；卸载只移除 profile 插件登记，不留下插件自有状态。详细口径与限制见包内 README.md 和 RoadBook 仓库 `design/plugin.md`。
+安装：在 DSH 中通过 `plugin_manager install_bundle` 指向本包目录（唯一安装入口；不要再单独安装嵌套组件或旧分包）。配置、默认值、停用、卸载与回退见包内 README.md 和 RoadBook 仓库 `design/plugin.md`。

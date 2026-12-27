@@ -44,7 +44,7 @@ v1 工具入口覆盖 13 读和 6 写，保留原 170 项测试，新增 20 项�
 '{"contractVersion":1,"action":"timing.report","params":{"card":"R-012"}}' | node tools/roadbook.mjs call --input -
 ```
 
-默认禁写。写入需要 `--enable-writes` 和唯一 requestId，重试保持目标仓库和请求内容一致。请只在可信仓库使用。详见[工具层设计](design/tool-layer.md)、[独立工具包](plugin/roadbook-2g-tools/README.md)和[DSH 真机验收提示词](plugin/roadbook-2g-tools/ACCEPTANCE.md)。按用户决定暂不安装，PTC 仅有离线测试，独立审查由用户安排。
+默认禁写。写入需要 `--enable-writes` 和唯一 requestId，重试保持目标仓库和请求内容一致。请只在可信仓库使用。详见[工具层设计](design/tool-layer.md)、[统一包工具行](plugin/roadbook-2g/tools/README.md)和[DSH 真机验收提示词](plugin/roadbook-2g/tools/ACCEPTANCE.md)。R-014 收尾后工具行随统一包 `roadbook-2g` 安装、默认只读（`allowWrites:false`）；完整 PTC SDK 可见性与幂等写/复原仍按验收提示词保留未验边界。
 
 ## 门禁与回执
 
@@ -106,7 +106,7 @@ node tools/trace.mjs --all                # 跨圈摘要：批次 / 时长 / gat
 node tools/trace.mjs --cycle R-002 --json # 页面契约：round / segments / gate / history
 ```
 
-第 5 段「上线」只有 `STATE.md` 一句话，标「仅声明」，不画成产物；数据全来自 git，不写盘。DSH 左栏「圈迹」页是外部查看器，不属于本仓库。
+第 5 段「上线」只有 `STATE.md` 一句话，标「仅声明」，不画成产物；数据全来自 git，不写盘。DSH 左栏「圈迹」页由统一包 `roadbook-2g` 的 `roadbook-2g-trace` 行提供，只读，属于本仓库插件包。
 
 ① 想法的来源可写 `第 N 条`、单条自由文本，或成对引号「…」引用的多条；逐条匹配，引号与空白归一，任一引用未命中整段记「缺失」。
 
@@ -180,8 +180,8 @@ node tools/release.mjs check --tag v0.3.0 --reviewed-head bb2c6c0 --bundle .git/
 - [`design/docs.md`](<design/docs.md>) —— 项目文档管理：七槽位、认领制、tag 即整合证明
 - [`design/diagrams.md`](<design/diagrams.md>) —— 图导：按阶段选图、`## 图示` 写法、留存与机器判不了什么
 - [`design/requirements/`](<design/requirements/>) —— 需求澄清：三档启用、四份初始问卷包、可选标准工程手段与记录约定
-- [`design/plugin.md`](<design/plugin.md>) —— 本机 DSH 插件：宿主契约、三行生命周期、自动加载判定、扩展接入与真机验证记录
-- [`plugin/roadbook-2g/`](<plugin/roadbook-2g/README.md>) —— R-009 自用 DSH bundle：核心行 + 需求澄清/图导两个可选 skill；纯 Node ESM，无第三方运行时依赖
+- [`design/plugin.md`](<design/plugin.md>) —— 本机 DSH 插件：宿主契约、三行生命周期、自动加载判定、R-014 收尾的统一包七行与真机验证记录
+- [`plugin/roadbook-2g/`](<plugin/roadbook-2g/README.md>) —— 自用 DSH 统一 bundle：核心、澄清、图导、Tools、Preview、Review、圈迹七行独立开关；零第三方运行时依赖
 - [`tools/`](<tools/>) —— 回执工具、gate、流程入口与契约测试
 - [`cards/`](<cards/>) —— 五张流程卡：需求澄清 / 需求范围 / 分批编码 / 代码审查 / 归档交付（2-1 / 2-2 / 4-1 / 4-2 / 5-1）
 - `docs/specs/`、`docs/reviews/` —— 当前圈的过程文档，发布前整合删除
@@ -191,4 +191,4 @@ node tools/release.mjs check --tag v0.3.0 --reviewed-head bb2c6c0 --bundle .git/
 
 ## 当前没有的东西
 
-已有本机自用的 `roadbook-2g` DSH 插件（核心 + 需求澄清/图导两个可选 skill）、R-010 归档分支与 R-011 分段计时账本（`tools/timing.mjs` 五命令，本机跨进程排队写入，不接 DSH、不自动采集代理活跃/人等待）；没有对外发布或分发的插件、没有独立 LLM 问答服务、原型平台或 RAG。连续多圈保持最小宪法与骨架改动受控；R-009 只按批准改 `AGENTS.md §6` 一条边界，R-010 只按批准把 `PROCESS.md` 发布清点六→七（归档先行、先归档后删过程文档），R-011 零骨架改动，`gate`/回执 schema 零改动。知识页与配方已由 R-013 合入 main，R-014 已合入[分级验证](design/batch.md)、[历史回归](design/residual.md)、[图文预览](plugin/roadbook-2g-preview/README.md)和[审查闭环](plugin/roadbook-2g-review/README.md)。两个新插件已离线验证，真机验收待办。
+已有本机自用的 `roadbook-2g` DSH 统一 bundle（核心、需求澄清、图导、Tools、Preview、Review、圈迹七行，独立开关、统一版本；不发布）、R-010 归档分支与 R-011 分段计时账本（`tools/timing.mjs` 五命令，本机跨进程排队写入，不接 DSH、不自动采集代理活跃/人等待）；没有对外发布或分发的插件、没有独立 LLM 问答服务、原型平台或 RAG。连续多圈保持最小宪法与骨架改动受控；R-009 只按批准改 `AGENTS.md §6` 一条边界，R-010 只按批准把 `PROCESS.md` 发布清点六→七（归档先行、先归档后删过程文档），R-011 零骨架改动，`gate`/回执 schema 零改动。知识页与配方已由 R-013 合入 main，R-014 已合入[分级验证](design/batch.md)、[历史回归](design/residual.md)、[图文预览](plugin/roadbook-2g/preview/README.md)和[审查闭环](plugin/roadbook-2g/review/README.md)；收尾把 Tools、Preview、Review 与原独立圈迹并入同一 bundle，各组件真机/离线证据边界见 `STATE.md`。

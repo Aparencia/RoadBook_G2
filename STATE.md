@@ -17,16 +17,17 @@
 
 ## 记录区（agent）
 
-- 圈状态：R-014 离线建设已合入，真机、审查与发布待办。已发布至 v0.13.0，用户上线验收另记。
-- 工作树：main 同步发布记录，保留 R-014。
+- 圈状态：R-014 收尾统一包已 reviewed（feature 分支 R-014.11 `8061900`–R-014.15 `d018c33`；审查单 docs/reviews/R-014.md，首轮 must-fix 1 / should 4 / nit 2 全关闭，复审 must-fix 0 / should 0 / nit 1 已修）；R-014.9–.15 净变更已整合到 main（R-014.16 本笔，squash 单父回执提交）。统一 bundle `roadbook-2g@0.2.0` 七行已在 DSH `0.4.0-rc.1` desktop 装载，旧独立圈迹已备份并移除登记；R-014 收尾待发布 v0.14.0 与人验收。已发布至 v0.13.0（R-012/R-013 发布记录由 R-013.6 同步到 main）；R-011 released 证据保留在未决 11 与最近完成。
+- 工作树：`main` 整合 R-014.9–.15 净变更（R-014.16 本笔）；保留 R-013.6 的 v0.12.0/v0.13.0 发布记录与 R-012/R-013 过程文档删除；提交后按 git status 复核，v0.14.0 尚未发布。
+- 交接：合并前交接文档 `docs/handoffs/R-014.md` 随 R-014.16 整合进入 main，记录七行交付、证据分层、旧圈迹备份回退与未验边界；发布清点时按过程材料处理。
 - 已发布版本：13（v0.1.0 至 v0.13.0）
 - 骨架改动（自 v0.1.0 起）：4（R-014.2 经用户批准独立改建设批次验证，交付判据与回执 schema 不变；R-006 改 PROCESS.md 入口指引一处；R-007、R-008 零改动；R-009 改 AGENTS.md §6 边界一条，用户批准、独立一笔 R-009.4；R-010 仅按批准改 PROCESS.md 发布清点六→七并同步 5-1 卡，独立一笔 R-010.5，未改 AGENTS/gate/回执 schema；R-011 零改动，未改 AGENTS/PROCESS/cards/gate/回执 schema/旧工具/插件/归档格式）
 - 槽位：rule / state / fact / judgment / lesson / process / history（process 已开；fact、lesson 暂无文件）
 - 未决：
-  - R-014：A 等真实项目，B/C 仅离线验收，D 的 Windows 权限问题未复现。下列 R-006、R-007 表格与流程问题已在 R-014.3 回归，见 design/residual.md。
-  - R-013 S1 单卡查询未做归档整体核验，复用适用性仍需人判。
-  - R-012 两项必须修复已复审关闭。S1–S3 与 DSH PTC 实测留待后续。
-  1. R-008 竖切首跑（进行中）：已用 2-1 + 插件/集成包把插件化澄清为 R-009 并落地本机 bundle；仍需用它在**非 RoadBook 的普通 git 项目**做一次真实开发竖切（先问清/小步实现/留证据）并确认可选扩展帮上忙，才算「用 RoadBook 开发其他项目」整体达成；图侧栏、审查自动闭环尚未细化，仍留 IDEAS。
+  - R-014：A 已用 R-015.1 验证双向格式，待人判，DSH 自动触发未验。R-014.9–.15 已整合到 main（R-014.16 本笔），收尾 B/C 完成离线契约、宿主装载、槽位注册与圈迹真实数据路由验证；两轮独立审查已通过（审查单 `docs/reviews/R-014.md`，must-fix 0 / should 0 / nit 1 已修）；发布 v0.14.0 待执行与人验收。预览/圈迹页面与视觉交互未观察，preview/trace 两行在 DSH 0.4.0-rc.1 插件页按模块名回退无本地化标题/图标，Review 真机完整流程未启用。D 的 Windows 权限问题未复现。下列 R-006、R-007 表格与流程问题已在 R-014.3 回归，见 design/residual.md。
+  - R-013 已发布 v0.13.0：独立审查 must-fix 0 / should 1 / nit 1；S1 单卡查询未做归档整体核验，复用适用性仍需人判；R-011 配方核对归档与计时证据，做法适用性仍由人判断。
+  - R-012 已发布 v0.12.0：两项必须修复已复审关闭；S1–S3 与 DSH PTC 实测留待后续。R-014 收尾后工具行随统一包 `roadbook-2g@0.2.0` 装载（默认只读、`allowWrites:false`）：宿主 `Tool.listTools` 有 `roadbook_query`、无 `roadbook_write`，实际调用 `timing.report`/`docs.doctor` 返回 ok:true；完整 PTC 模式的 SDK 可见性、幂等写与复原仍按 `plugin/roadbook-2g/tools/ACCEPTANCE.md` 未验，未单独安装工具包。
+  1. R-008 竖切首跑（进行中）：已用 2-1 + 插件/集成包把插件化澄清为 R-009 并落地本机 bundle；2026-12-27 与 R-014 A 同口径，允许以本仓库 R-015.1 做一次真实开发竖切（先问清/小步实现/留证据）并确认可选扩展帮上忙，由人判定是否有用；跨仓适用性另列未验证。
   2. R-007 审查残余 F9（非阻断，已入 IDEAS）：`isTableLine` 只认首尾都有 `|` 的 Markdown 表，无外侧管道的 GFM 空表头/分隔线会绕过空表判断；只影响非门禁的 `missing` 提示，按指南写法可用；用户已裁定接受残余，留池后续小修。
   3. R-006 审查残余（已入 IDEAS）：S1 flow 只认精确 approved；S2 轻量 tag 也算已交付；S3 tag 打后续整合提交会漏判已交付；N1 空代码围栏算非空取卡记录。均留池未处理，不阻塞 v0.8.0。
   4. 发布后证据（R-008.12）：干净 worktree 取自 tag `v0.8.0`（HEAD 8c48307），gate 退出 0（tests 111/111、receipts 84/84）；发布头 `8c48307` 在 main 复跑同样 111/111、84/84；回滚演练 `git revert --no-commit v0.7.0..v0.8.0` exit 0，15 个文件，索引树 `1569337c` 等于 `v0.7.0` 树，重置后干净；bundle `.git/backups/roadbook-2g-v0.8.0.bundle`（verify 通过、完整历史，含 11 refs：2 分支 + 8 个 tag + HEAD，本地非异地）；release check 六项全绿（tag/process/changelog/review-head/state/bundle，审查头守卫基线 e34fd7e..v0.8.0：0 code paths）；`flow --card R-008` 判「已交付」、missing 为空。
@@ -39,9 +40,17 @@
   11. 发布后证据（R-011.10）：干净 worktree 取自 tag `v0.11.0`（HEAD `76b674b`），gate 退出 0（tests 170/170、receipts 117/117，耗时 268.1s）；发布头 `76b674b` 在 main 复跑同样 170/170、117/117（耗时 269.9s）；回滚演练 `git revert --no-commit v0.10.0..v0.11.0` exit 0，9 个文件，索引树 `73d5f2b1` 等于 `v0.10.0` 树，重置后干净、`docs-archive` 仍为 `10c515ce`；bundle `.git/backups/roadbook-2g-v0.11.0.bundle`（verify 通过、完整历史，含 18 refs：3 本地分支 + 3 远程跟踪 + 11 tag + HEAD，含 `refs/heads/docs-archive` 与 `Docs-Commit`，本地非异地）；`release check --bundle` 七项全绿（tag/process/changelog/review-head/archive/state/bundle，审查头 `173b007..v0.11.0`：0 code paths）；`archive verify --all` 11 条全绿（22.6s）；`flow --card R-011` 判「已交付」、missing 为空、archive docsCommit `10c515ce`；远程同步：发布头 `76b674b`、docs-archive `10c515ce`、tag `v0.11.0` 已推送；GitHub Release `v0.11.0` 正式、非 draft、Latest，正文与本地 CHANGELOG 0.11.0 节逐字一致（5245 字符）。归档分支与主分支无共同历史，源仅为本地 bundle 备份，不是异地副本。
   12. DSH 0.4.0-alpha.1 升级附带观察（R-012.3 未处理）：desktop profile 的 `plugin_manager list_bundles` 仍显示 `dsh-ops@0.5.7`、`dsh-local-3d-studio@0.3.1`、`dsh-drawai@0.5.5`、`@local/dsh-figma-mcp@1.2.0` 因 `incompatible-version` 被拒、`rows: []`。它们均为外部或注册表来源，非本仓库自用插件；本次只适配 `roadbook-2g`，未改 profile 中其他插件或豁免。
 - 最近完成：
+  - R-014.16（2026-12-27）：用户「合main 进行发布」。将 feature/R-014-close 的 R-014.9–.15 净变更以 squash + 单父回执提交整合到 main；保留 R-013.6 的 v0.12.0/v0.13.0 发布记录与 R-012/R-013 过程文档删除；冲突合并 IDEAS/STATE；R-015 草稿 docs/specs/R-015.md 不纳入 main 发布（留在 feature/R-015-sync / feature/R-014-close）；R-014 代码/测试/数据相对已审 feature 头保持不变。发布 v0.14.0 待执行。
   - 2026-12-27 用户「r12-13 可以发版了」，确认公开仓库发布，未另发插件安装包。按放行更新版本与锚点至 v0.13.0。主线保留 R-014 的当前需求与下一步。
+  - R-014.15（2026-12-27）：仅文档回写 R-014.14 提交 `7dcf51a` 与其后干净 HEAD 全量门禁（tests 232/232、receipts 135/135，402.5s）到交接文档、审查单与 STATE；R-014.14 的 batch pre 232/232、receipts 134/134（377.5s），batch post 232/232、135/135（405.5s）。未改代码/测试，未合 main、未发布，工作树干净。
+  - R-014.14（2026-12-27）：新增 `docs/handoffs/R-014.md`（状态速览、七行清单、提交/门禁/宿主证据分层、profile 备份与回退、未验边界、人验收清单、复跑命令）；审查单补最终门禁时点（608527d gate 232/232、receipts 134/134，393.7s）；STATE 记录区补齐交接入口与 main 分叉说明。提交 `7dcf51a`，仅文档变更，代码/测试不变；提交前 batch pre 232/232、receipts 134/134（377.5s）；提交后 batch post 232/232、135/135（405.5s）；干净 HEAD 全量 gate 232/232、receipts 135/135（402.5s）。不合并 main、不发布。
+  - R-014.13（2026-12-27）：第二轮独立复审（头 `afc9593`）确认首轮 7 项 7/7 关闭，must-fix 0 / should 0 / nit 1；审查单入库 `docs/reviews/R-014.md`。按复审 nit 补强 `plugin-trace.test.mjs` 客户端卸载断言：fake disposer 记录调用并验证 main/sidebar.panellist 两个槽位与 en/zh/zh-CN 三个字典都被回收，4/4 通过。复审在临时副本改坏 Review 根守卫、tools host 顺序、trace HEAD、PANEL_ID 均使对应测试变红；全量门禁见本笔回执与最终复跑。未改生产代码，未发布。
+  - R-014.12（2026-12-27）：处理首轮独立审查（审查头 `8061900`；must-fix 1 / should 4 / nit 2）：M1 同步本记录区；S1 文档明确 preview/trace 相对模块行在 DSH 0.4.0-rc.1 `readPluginMeta` 返回空、按模块名回退显示，测试只断言包内 locale/图标资源；S2 Review `apply` 只在 `enabled:true` 且绝对 `roadbookRoot` 时注册工具并补正负控；S3 圈迹路由允许 HEAD、其余方法 405 带 `Allow: GET, HEAD`；S4 工具层先拒绝非本机 `workingDirectory.host` 再读 cwd，补不读 cwd/不启动 CLI 负控；N1 补圈迹客户端工厂/槽位/语言字典测试；N2 备份文件数更正为 11。提交前 batch pre：scope=full、tests 232/232、receipts 132/132、388.4s；提交 `afc9593` 后 batch post：232/232、133/133、393.7s；干净 HEAD 全量 gate 退出 0：tests 232/232、receipts 133/133、391.6s；复审 7/7 关闭。
+  - R-014.11（2026-12-27）：用户确认「准确，按此范围推进」后，统一本地 bundle `roadbook-2g@0.2.0`：Tools、Preview、Review、圈迹并入，源码只留 `plugin/roadbook-2g/`，七行平铺、原三行 ID 不变。提交前 `node tools/gate.mjs` 退出 0（tests 229/229、receipts 131/131，370.9s）；提交 `8061900` 后复跑退出 0（229/229、132/132，378.9s）。真机 desktop：六行 active + review 关闭；Slots 有圈迹左栏/主区与 `roadbook-2g-preview` 文档页；`Tool.listTools` 有 `roadbook_query`，无 `roadbook_write`/`roadbook_review_handoff`；逐行关开 trace/preview/tools 的槽位/工具增减与恢复均 `applied/warnings:[]`。圈迹默认 repoRoot 经注册路由调用真实 `tools/trace.mjs --json` 返回 200（round R-014、七段、gate 222/222、receipts 130/130、history 13、约 41.8s）。旧圈迹先备份到 `.git/backups/roadbook-2g-trace-pre-unify-2026-12-27`（11 个原插件文件 + 4 个 profile 文件，SHA256 15/15 一致、清单哈希 `d3eef85e…`），再 `remove_bundle` 旧 `@dsh-local/view-fd73c2d8-e357-4ed5-a565-347c2cf085fd` 返回 `applied/warnings:[]`；profile 不再含旧依赖，原 created-plugins 源目录保留可回退。界面视觉观察未做（Computer Use 授权超时），完整 PTC 写/复原待验，未发布。
   - R-014.8（2026-12-27）：按用户要求整合 eab2c44 至 aa9dff7 的历史回归、审查闭环、图文预览及兼容测试。原分支保留，未发布。
   - R-014.6（2026-12-27）：本机 DSH 已升级至 0.4.0-alpha.2。核对两个新包的预览、派发和提问接口，支持 alpha.1 与 alpha.2，并增加非本机执行环境的隔离测试。未安装或发起真实审查。
+  - R-014.10（2026-12-27）：feature/R-015-sync 用已安装技能指导 R-015.1 预研，探针与脱敏证据见 tools/sync-probe/README.md。双方格式重读通过，宿主注册与实际续聊待验。R-008 有用性待人判。
+  - R-014.9（2026-12-27）：用户裁决 A 允许仓内真实需求，选定 Sync 双向迁移验证。原跨仓项单列，未据此关闭。
   - R-014.5（2026-12-27）：Markdown 文档内嵌本地 SVG，支持项目常用流程、时序、状态图子集。离线浏览器验过目录、缩放、刷新与坏图回退。B、C 均未安装，真机步骤分别见 plugin/roadbook-2g-preview/README.md 与 plugin/roadbook-2g-review/README.md。A 待真实项目，整圈未交付。
   - R-014.4（2026-12-26）：独立审查闭环插件默认关闭。离线用真实临时 Git 和模拟会话测试，按用户选择不安装、不向 DSH 发送消息。真机步骤见 plugin/roadbook-2g-review/README.md。
   - R-014.3（2026-12-26）：用户「建设其他」后启动 B/C/D。历史残余回归与回执对账见 design/residual.md。Windows 偶发权限问题未复现，保留未决。

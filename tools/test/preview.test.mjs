@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { scriptPath } from './helpers.mjs';
 
-const load = async () => (await import('../../plugin/roadbook-2g-preview/client.js')).default;
+const load = async () => (await import('../../plugin/roadbook-2g/preview/client.js')).default;
 
 test('图文顺序、标题、行号和刷新，嵌套示例不作图', async () => {
   const { parse } = await load();

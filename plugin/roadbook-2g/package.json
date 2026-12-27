@@ -1,7 +1,7 @@
 {
   "name": "roadbook-2g",
-  "version": "0.1.1",
-  "description": "RoadBook 2G core workflow and optional requirement-clarification/diagram skills for a local DSH profile.",
+  "version": "0.2.0",
+  "description": "RoadBook 2G local workflow bundle with independently switchable skills, tools, preview, review and trace.",
   "private": true,
   "type": "module",
   "license": "UNLICENSED",
@@ -19,7 +19,13 @@
     "./clarify/locale/*.json": "./clarify/locale/*.json",
     "./clarify/icon": "./clarify/icon.svg",
     "./diagram/locale/*.json": "./diagram/locale/*.json",
-    "./diagram/icon": "./diagram/icon.svg"
+    "./diagram/icon": "./diagram/icon.svg",
+    "./tools": "./tools/index.js",
+    "./tools/locale/*.json": "./tools/locale/*.json",
+    "./tools/icon": "./tools/icon.svg",
+    "./review": "./review/index.js",
+    "./review/locale/*.json": "./review/locale/*.json",
+    "./review/icon": "./review/icon.svg"
   },
   "files": [
     "index.js",
@@ -33,7 +39,11 @@
     "clarify",
     "diagram",
     "docs",
-    "README.md"
+    "README.md",
+    "tools",
+    "review",
+    "preview",
+    "trace"
   ],
   "dsh": {
     "bundle": {
