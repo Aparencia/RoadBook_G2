@@ -47,10 +47,10 @@ function tailLines(text, n) {
   return text.replace(/\s+$/, '').split(/\r?\n/).slice(-n).join('\n');
 }
 
-function runTests(root, testDir) {
+export function runTests(root, testDir) {
   // 父进程在 node --test 里时，NODE_TEST_CONTEXT 会让子 runner 直接跳过；剥掉它。
   const { NODE_TEST_CONTEXT, ...env } = process.env;
-  const r = spawnSync(process.execPath, ['--test', testDir], {
+  const r = spawnSync(process.execPath, ['--test', ...[testDir].flat()], {
     cwd: root,
     env,
     encoding: 'utf8',
@@ -100,7 +100,7 @@ function verifyRun(root, args) {
   return { exit: r.status, payload, stderr: (r.stderr ?? '').trim() };
 }
 
-function runReceipts(root, head) {
+export function runReceipts(root, head) {
   const roots = git(['rev-list', '--max-parents=0', 'HEAD'], { cwd: root })
     .out.trim()
     .split(/\r?\n/)
