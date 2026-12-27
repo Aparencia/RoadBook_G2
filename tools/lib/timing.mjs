@@ -307,6 +307,19 @@ function publishRegister(lockRoot, name, data, token, startedAt, timeoutMs, poll
 
 /** 扫描活票据的最大编号；已退出进程的登记文件可按唯一名安全清除。 */
 function maxAliveTicket(lockRoot) {
+  // 写完候选文件但尚未 rename 时退出：只认本队列完整、唯一且已无主的登记。
+  for (const name of registerNames(lockRoot, '.tmp-')) {
+    const match = /^\.tmp-(choosing|ticket)\.([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})$/.exec(name);
+    if (!match) continue;
+    try {
+      const file = path.join(lockRoot, name);
+      if (!fs.lstatSync(file).isFile()) continue;
+      const reg = readRegister(lockRoot, name);
+      if (!reg || reg.token !== match[2] || reg.pid > 2147483647) continue;
+      if (match[1] === 'ticket' && !(Number.isSafeInteger(reg.number) && reg.number > 0)) continue;
+      if (pidIsAlive(reg.pid) === false) unlinkQuietly(file);
+    } catch { /* 并发回收或不可判定时保留 */ }
+  }
   let max = 0;
   for (const name of registerNames(lockRoot, 'ticket.')) {
     const reg = readRegister(lockRoot, name);

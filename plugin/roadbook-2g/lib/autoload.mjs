@@ -145,12 +145,14 @@ export function matchIntent(text, config = {}) {
   for (const word of suppress) {
     if (typeof word === 'string' && word.length > 0 && termIndex(source, word) >= 0) return undefined;
   }
+  // 默认词表避免普通英文中的过去分词误触发。用户指定的词表照旧。
+  const candidate = Array.isArray(config.keywords) ? source : source.replace(/\b(?:featured|tested)\b/g, ' ');
   const keywords = Array.isArray(config.keywords) ? config.keywords : DEFAULT_KEYWORDS;
   let best;
   let bestIndex = Number.POSITIVE_INFINITY;
   for (const word of keywords) {
     if (typeof word !== 'string' || word.length === 0) continue;
-    const index = termIndex(source, word);
+    const index = termIndex(candidate, word);
     if (index < 0) continue;
     if (index < bestIndex || (index === bestIndex && word.length > (best?.length ?? 0))) {
       best = word;

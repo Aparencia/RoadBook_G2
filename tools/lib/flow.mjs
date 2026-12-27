@@ -5,7 +5,7 @@ import path from 'node:path';
 import { git } from './git.mjs';
 import { findVersion, readRepo } from './trace.mjs';
 import { PHASES, phasesForStage } from './diagrams.mjs';
-import { findArchiveLocator } from './archive.mjs';
+import { findArchiveLocator, verifyArchiveTag } from './archive.mjs';
 
 export const CARD_RE = /^R-\d+$/;
 
@@ -97,16 +97,7 @@ function specStatus(text) {
 
 /** 需求单里 `## 取卡` 一节是否有非空内容。 */
 export function hasTakeCards(text) {
-  if (!text) return false;
-  const lines = text.split(/\r?\n/);
-  const start = lines.findIndex((line) => /^##\s*取卡\s*$/.test(line.trim()));
-  if (start < 0) return false;
-  const body = [];
-  for (let i = start + 1; i < lines.length; i += 1) {
-    if (/^##\s+/.test(lines[i])) break;
-    body.push(lines[i]);
-  }
-  return body.join('\n').replace(/<!--[\s\S]*?-->/g, '').trim().length > 0;
+  return sectionHasSubstance(text, '取卡');
 }
 
 const normalizeLabel = (value) => value.replace(/\s+/g, '').toLowerCase();
@@ -170,12 +161,12 @@ function isSectionProseLine(line) {
 
 function isTableLine(line) {
   const text = line.trim();
-  return text.startsWith('|') && text.endsWith('|') && (text.match(/\|/g) ?? []).length >= 2;
+  return text.includes('|');
 }
 
 /** 只有表头+分隔线或空单元格的 Markdown 表不算；至少一行有内容的数据行才算。 */
 function tableHasContent(rows) {
-  const cells = rows.map((row) => row.trim().slice(1, -1).split('|').map((cell) => cell.trim()));
+  const cells = rows.map((row) => row.trim().replace(/^\||\|$/g, '').split('|').map((cell) => cell.trim()));
   const separator = cells.findIndex((row) => row.length > 0 && row.every((cell) => /^:?-{3,}:?$/.test(cell)));
   if (separator < 1) return false;
   return cells
@@ -263,7 +254,8 @@ function sectionHasSubstance(text, heading) {
     const trimmed = entry.text.trim();
     if (!trimmed) continue;
     if (body[i + 1]?.kind === 'text' && /^(?:=+|-+)\s*$/.test(body[i + 1].text.trim())) continue; // Setext 标题的正文行
-    if (isTableLine(trimmed)) {
+    if (isTableLine(trimmed) && ((trimmed.startsWith('|') && trimmed.endsWith('|')) ||
+        (body[i + 1]?.kind === 'text' && /^\|?\s*:?-{3,}:?\s*\|/.test(body[i + 1].text.trim())))) {
       const rows = [];
       let k = i;
       while (k < body.length && body[k].kind === 'text' && isTableLine(body[k].text)) {
@@ -297,7 +289,18 @@ function releaseOf(root, card) {
     const repo = readRepo(root);
     const group = repo.groups.get(card);
     if (!group) return { delivered: false, tag: null, declared: false };
-    const version = findVersion(root, group, repo.tags);
+    const annotated = repo.tags.filter(tag => tag.annotated);
+    let version = findVersion(root, group, annotated);
+    if (version.state !== 'artifact') {
+      const locator = findArchiveLocator(root, card);
+      const integration = locator && annotated.find(tag => tag.name === locator.version);
+      if (integration && git(['merge-base', '--is-ancestor', integration.commit, 'HEAD'], { cwd: root }).code === 0) {
+        const verified = verifyArchiveTag(root, integration.name);
+        if (verified.ok && verified.card === card) {
+          version = findVersion(root, [{ sha: integration.commit }], [integration]);
+        }
+      }
+    }
     return {
       delivered: version.state === 'artifact',
       tag: version.tag?.name ?? null,
@@ -335,7 +338,7 @@ export function buildFlow(root, card) {
   }
 
   const status = spec ? specStatus(spec.text) : null;
-  const approved = status === 'approved';
+  const approved = ['approved', 'building', 'review', 'released'].includes(status);
   const took = spec ? hasTakeCards(spec.text) : false;
   const diagramDecided = spec ? hasDiagramDecision(spec.text) : false;
   const clarified = spec ? hasClarification(spec.text) : false;

@@ -60,12 +60,12 @@ function readTags(root) {
   const tags = [];
   for (const line of r.out.split(/\r?\n/)) {
     if (!line.trim()) continue;
-    const [name, , object, peeled] = line.split('\t');
+    const [name, type, object, peeled] = line.split('\t');
     if (!name || !TAG_RE.test(name)) continue;
     const commit = peeled || object;
     const d = git(['log', '-1', '--format=%cs %ct', commit], { cwd: root });
     const [date, timeRaw] = d.out.trim().split(/\s+/);
-    tags.push({ name, commit, date: date || null, time: Number(timeRaw) || 0 });
+    tags.push({ name, annotated: type === 'tag', commit, date: date || null, time: Number(timeRaw) || 0 });
   }
   tags.sort((a, b) => a.time - b.time);
   return tags;
@@ -208,7 +208,7 @@ function readReview(root, card) {
   };
 }
 
-const IDEA_QUOTE_RE = /[「“"]([^」”"]+)[」”"]/g;
+const IDEA_QUOTE_RE = /「([^「」]*)」|“([^“”]*)”|"([^"]*)"/g;
 
 /** 引号与空白不该割裂同一条想法：两侧都去掉引号再比。 */
 function normalizeIdeaText(value) {
@@ -238,10 +238,15 @@ function findIdea(root, spec) {
   const rows = ideaRows(ideas);
   if (rows.length === 0) return null;
 
+  return pickIdeas(rows, spec.source);
+}
+
+export function pickIdeas(rows, input) {
+  if (/[「」“”"]/.test(input.replace(IDEA_QUOTE_RE, ''))) return null;
   // 来源里成对引号引的每一条都要命中；任一条落空就不猜，整段记缺失。
-  const tokens = [...spec.source.matchAll(IDEA_QUOTE_RE)]
-    .map((match) => match[1].trim())
-    .filter(Boolean);
+  const tokens = [...input.matchAll(IDEA_QUOTE_RE)]
+    .map(match => (match[1] ?? match[2] ?? match[3]).trim());
+  if (tokens.some(token => !token)) return null;
   if (tokens.length > 0) {
     const picked = [];
     for (const token of tokens) {
@@ -253,7 +258,7 @@ function findIdea(root, spec) {
     return { rows: picked };
   }
 
-  const source = spec.source
+  const source = input
     .replace(/^`?IDEAS\.md`?\s*/, '')
     .replace(/^\d{4}-\d{2}-\d{2}\s*/, '')
     .trim();

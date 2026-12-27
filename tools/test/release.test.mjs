@@ -64,6 +64,7 @@ function releaseRepo({
   lateCode = false,
   stateNext = '待意图',
   stateVersion = 'v1.0.0',
+  stateAnchor = stateVersion,
   card = true,
   hashInTag = true,
 } = {}) {
@@ -91,7 +92,7 @@ function releaseRepo({
     repo,
     {
       'CHANGELOG.md': changelogText({ rollback, section }),
-      'STATE.md': stateText({ next: stateNext, version: stateVersion, anchor: stateVersion }),
+      'STATE.md': stateText({ next: stateNext, version: stateVersion, anchor: stateAnchor }),
       'README.md': '# README v1.0.0\n',
       'IDEAS.md': '# IDEAS\n\n| 1.0.0 |\n',
       'docs/specs/R-001.md': keepSpec ? '# R-001 测试需求\n' : null,
@@ -265,6 +266,13 @@ test('红：STATE 下一步非法', () => {
   const state = data.checks.find((check) => check.key === 'state');
   assert.equal(state.state, 'fail');
   assert.match(state.detail, /继续优化/);
+});
+
+test('红：仅 STATE 锚点错误', () => {
+  const { repo, reviewHead } = releaseRepo({ stateAnchor: 'v0.9.0' });
+  const { status, data } = releaseJson(repo, reviewHead);
+  assert.equal(status, 1);
+  assert.match(data.checks.find(c => c.key === 'state').detail, /锚点/);
 });
 
 test('红：STATE 版本/锚点不符', () => {

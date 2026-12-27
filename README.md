@@ -60,7 +60,7 @@ node tools/receipt.mjs commit --expect-tree <stage 输出的树> --card R-001 --
 node tools/receipt.mjs show --rev HEAD
 ```
 
-自检：`node --test tools/test/`（194 条，含负控）。
+自检：`node --test tools/test/`（含负控，数量以实际输出为准）。
 
 ## 分段计时账本（R-011）
 
@@ -191,4 +191,4 @@ node tools/release.mjs check --tag v0.3.0 --reviewed-head bb2c6c0 --bundle .git/
 
 ## 当前没有的东西
 
-已有本机自用的 `roadbook-2g` DSH 插件（核心 + 需求澄清/图导两个可选 skill）、R-010 归档分支与 R-011 分段计时账本（`tools/timing.mjs` 五命令，本机跨进程排队写入，不接 DSH、不自动采集代理活跃/人等待）；没有对外发布或分发的插件、没有图侧栏/图册渲染器、没有自动审查闭环、没有独立 LLM 问答服务、原型平台或 RAG。连续多圈保持最小宪法与骨架改动受控；R-009 只按批准改 `AGENTS.md §6` 一条边界，R-010 只按批准把 `PROCESS.md` 发布清点六→七（归档先行、先归档后删过程文档），R-011 零骨架改动，`gate`/回执 schema 零改动。知识页与配方已由 R-013 合入 main，图侧栏与审查自动闭环仍是 IDEAS 候选。
+已有本机自用的 `roadbook-2g` DSH 插件（核心 + 需求澄清/图导两个可选 skill）、R-010 归档分支与 R-011 分段计时账本（`tools/timing.mjs` 五命令，本机跨进程排队写入，不接 DSH、不自动采集代理活跃/人等待）；没有对外发布或分发的插件、没有独立 LLM 问答服务、原型平台或 RAG。连续多圈保持最小宪法与骨架改动受控；R-009 只按批准改 `AGENTS.md §6` 一条边界，R-010 只按批准把 `PROCESS.md` 发布清点六→七（归档先行、先归档后删过程文档），R-011 零骨架改动，`gate`/回执 schema 零改动。知识页与配方已由 R-013 合入 main，R-014 已合入[分级验证](design/batch.md)、[历史回归](design/residual.md)、[图文预览](plugin/roadbook-2g-preview/README.md)和[审查闭环](plugin/roadbook-2g-review/README.md)。两个新插件已离线验证，真机验收待办。
