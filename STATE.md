@@ -12,20 +12,20 @@
 
 - 当前需求：R-014（开发流程改进，合入 main）
 - 下一步：R-014 建设交接与验收
-- 版本：v0.11.0（2026-12-25 发布，tag 指向 76b674b）
-- 锚点：v0.11.0（2026-12-25 发布，tag 指向 76b674b）
+- 版本：v0.13.0（2026-12-27）
+- 锚点：v0.13.0（注解标签）
 
 ## 记录区（agent）
 
-- 圈状态：R-014 离线建设已合入 main，待真机、独立审查与发布。R-013 reviewed 并已由用户指示合入 main（2026-12-26「合并分支到主支上」），未发布；R-012.8 修复与独立复审已入库，R-012 待用户裁决 S1–S3 与发布。R-011 released 证据保留在未决 11 与最近完成。
-- 工作树：main 已整合 feature/R-014 至 aa9dff7，提交后按 git status 复核。
-- 已发布版本：11（v0.1.0、v0.2.0、v0.3.0、v0.4.0、v0.5.0、v0.6.0、v0.7.0、v0.8.0、v0.9.0、v0.10.0、v0.11.0）
+- 圈状态：R-014 离线建设已合入，真机、审查与发布待办。已发布至 v0.13.0，用户上线验收另记。
+- 工作树：main 同步发布记录，保留 R-014。
+- 已发布版本：13（v0.1.0 至 v0.13.0）
 - 骨架改动（自 v0.1.0 起）：4（R-014.2 经用户批准独立改建设批次验证，交付判据与回执 schema 不变；R-006 改 PROCESS.md 入口指引一处；R-007、R-008 零改动；R-009 改 AGENTS.md §6 边界一条，用户批准、独立一笔 R-009.4；R-010 仅按批准改 PROCESS.md 发布清点六→七并同步 5-1 卡，独立一笔 R-010.5，未改 AGENTS/gate/回执 schema；R-011 零改动，未改 AGENTS/PROCESS/cards/gate/回执 schema/旧工具/插件/归档格式）
 - 槽位：rule / state / fact / judgment / lesson / process / history（process 已开；fact、lesson 暂无文件）
 - 未决：
   - R-014：A 等真实项目，B/C 仅离线验收，D 的 Windows 权限问题未复现。下列 R-006、R-007 表格与流程问题已在 R-014.3 回归，见 design/residual.md。
-  - R-013 已独立审查并合入 main，未发布：审查 R-013.3 must-fix 0 / should 1 / nit 1；S1（list/show 只核对所读记录，不复核归档 index/根树与无关记录）非阻断留待用户裁决。实际归档没有经人确认的替代声明，首版替代关系以临时夹具验证；R-011 配方核对归档与计时证据，做法适用性仍由人判断。v0.13.0 发布未执行。
-  - R-012 验收 8：2026-12-25 用户裁定「暂不安装，交付离线结果和 DSH 验收提示词」「先停在建设交付，我自己安排独立审查」；独立审查已由 R-012.7 入库（must-fix 2），R-012.8 修复 M1/M2 并经独立复审关闭（must-fix 0；S1–S3 非阻断 should 留待处理）。未安装新包，无实际 PTC 调用、SDK 目录、写开关或复原证据。原三行在 DSH 插件页均显示运行中，未改动。v0.12.0 发布未执行。
+  - R-013 S1 单卡查询未做归档整体核验，复用适用性仍需人判。
+  - R-012 两项必须修复已复审关闭。S1–S3 与 DSH PTC 实测留待后续。
   1. R-008 竖切首跑（进行中）：已用 2-1 + 插件/集成包把插件化澄清为 R-009 并落地本机 bundle；仍需用它在**非 RoadBook 的普通 git 项目**做一次真实开发竖切（先问清/小步实现/留证据）并确认可选扩展帮上忙，才算「用 RoadBook 开发其他项目」整体达成；图侧栏、审查自动闭环尚未细化，仍留 IDEAS。
   2. R-007 审查残余 F9（非阻断，已入 IDEAS）：`isTableLine` 只认首尾都有 `|` 的 Markdown 表，无外侧管道的 GFM 空表头/分隔线会绕过空表判断；只影响非门禁的 `missing` 提示，按指南写法可用；用户已裁定接受残余，留池后续小修。
   3. R-006 审查残余（已入 IDEAS）：S1 flow 只认精确 approved；S2 轻量 tag 也算已交付；S3 tag 打后续整合提交会漏判已交付；N1 空代码围栏算非空取卡记录。均留池未处理，不阻塞 v0.8.0。
@@ -39,6 +39,7 @@
   11. 发布后证据（R-011.10）：干净 worktree 取自 tag `v0.11.0`（HEAD `76b674b`），gate 退出 0（tests 170/170、receipts 117/117，耗时 268.1s）；发布头 `76b674b` 在 main 复跑同样 170/170、117/117（耗时 269.9s）；回滚演练 `git revert --no-commit v0.10.0..v0.11.0` exit 0，9 个文件，索引树 `73d5f2b1` 等于 `v0.10.0` 树，重置后干净、`docs-archive` 仍为 `10c515ce`；bundle `.git/backups/roadbook-2g-v0.11.0.bundle`（verify 通过、完整历史，含 18 refs：3 本地分支 + 3 远程跟踪 + 11 tag + HEAD，含 `refs/heads/docs-archive` 与 `Docs-Commit`，本地非异地）；`release check --bundle` 七项全绿（tag/process/changelog/review-head/archive/state/bundle，审查头 `173b007..v0.11.0`：0 code paths）；`archive verify --all` 11 条全绿（22.6s）；`flow --card R-011` 判「已交付」、missing 为空、archive docsCommit `10c515ce`；远程同步：发布头 `76b674b`、docs-archive `10c515ce`、tag `v0.11.0` 已推送；GitHub Release `v0.11.0` 正式、非 draft、Latest，正文与本地 CHANGELOG 0.11.0 节逐字一致（5245 字符）。归档分支与主分支无共同历史，源仅为本地 bundle 备份，不是异地副本。
   12. DSH 0.4.0-alpha.1 升级附带观察（R-012.3 未处理）：desktop profile 的 `plugin_manager list_bundles` 仍显示 `dsh-ops@0.5.7`、`dsh-local-3d-studio@0.3.1`、`dsh-drawai@0.5.5`、`@local/dsh-figma-mcp@1.2.0` 因 `incompatible-version` 被拒、`rows: []`。它们均为外部或注册表来源，非本仓库自用插件；本次只适配 `roadbook-2g`，未改 profile 中其他插件或豁免。
 - 最近完成：
+  - 2026-12-27 用户「r12-13 可以发版了」，确认公开仓库发布，未另发插件安装包。按放行更新版本与锚点至 v0.13.0。主线保留 R-014 的当前需求与下一步。
   - R-014.8（2026-12-27）：按用户要求整合 eab2c44 至 aa9dff7 的历史回归、审查闭环、图文预览及兼容测试。原分支保留，未发布。
   - R-014.6（2026-12-27）：本机 DSH 已升级至 0.4.0-alpha.2。核对两个新包的预览、派发和提问接口，支持 alpha.1 与 alpha.2，并增加非本机执行环境的隔离测试。未安装或发起真实审查。
   - R-014.5（2026-12-27）：Markdown 文档内嵌本地 SVG，支持项目常用流程、时序、状态图子集。离线浏览器验过目录、缩放、刷新与坏图回退。B、C 均未安装，真机步骤分别见 plugin/roadbook-2g-preview/README.md 与 plugin/roadbook-2g-review/README.md。A 待真实项目，整圈未交付。

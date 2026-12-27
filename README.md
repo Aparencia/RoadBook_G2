@@ -1,6 +1,6 @@
 # RoadBook 2G
 
-**状态**：**v0.11.0（2026-12-25）已发布**。R-011 分段计时账本交付宿主中立的只追加账本 `docs/timing/ledger.jsonl` 与 `tools/timing.mjs`，分记墙钟/代理活跃/人等待/工具/门禁四类时间，缺来源为未知不补零，不接 DSH、不改 `gate`/流程卡/归档格式；独立审查四轮通过，must-fix 0 / should 0 / nit 1 可选（N3 临时文件 GC 入池）。R-010 归档分支 `docs-archive` 现含 R-001–R-011 共 11 条，`v0.10.0` 起注解 tag 带 `Docs-Commit`。原 132 条 + R-010 27 条 + R-011 11 条，共 170 条测试。`node tools/gate.mjs` 是"完成"的唯一入口。版本与回滚见 [CHANGELOG.md](<CHANGELOG.md>)。
+**v0.13.0 · 2026-12-27**　R-013 新增历史知识查询与计时配方，包含 R-012 的版本化工具层。当前主线另含尚未发布的 R-014。[版本记录与回滚](CHANGELOG.md)
 
 ## 这是什么
 
@@ -16,7 +16,7 @@ RoadBook 的第二代。目标不变——流程知识放磁盘、agent 按事�
 
 使用协议见 [重构计划 §3](<docs/refactor/REFACTOR_2026-12-09_roadbook-2g.md>)；它只是参考，不是裁决依据。
 
-## 历史知识与计时配方（R-013，已合入 main，未发布）
+## 历史知识与计时配方（R-013，v0.13.0）
 
 在包含本地 `docs-archive` 分支的工作树中运行：
 
@@ -36,7 +36,7 @@ node --test tools/test/knowledge.test.mjs
 
 **维护**　[docs/knowledge.json](docs/knowledge.json) 保存人工整理的证据摘要和替代关系。仅在有真实依据且经人判断后更新。replacements 每项用 from 指向被替代的卡，to 指向后继卡。source 包含双方之一的 card、归档文件名 file、该文件 sha256 和逐字引文 quote。每个前身最多一个后继，可有多个前身。机器核对出处、引用和环路，替代语义由人判。删去该文件不会影响归档，但所有做法回到未评定、计时配方失去验证依据。原始归档、计时和 R-012 工具契约不变。
 
-## R-012 建设交付（未发布）
+## R-012 工具层（v0.12.0）
 
 v1 工具入口覆盖 13 读和 6 写，保留原 170 项测试，新增 20 项测试。运行 `node tools/roadbook.mjs describe` 获取完整机器契约。PowerShell 查询示例：
 
