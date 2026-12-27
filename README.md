@@ -1,6 +1,6 @@
 # RoadBook 2G
 
-**v0.13.0 · 2026-12-27**　R-013 新增历史知识查询与计时配方，包含 R-012 的版本化工具层。当前主线另含尚未发布的 R-014。[版本记录与回滚](CHANGELOG.md)
+**v0.14.0 · 2026-12-27**　R-014 收尾把 Tools、Preview、Review 与圈迹并入统一本地 bundle `roadbook-2g@0.2.0`（七行独立开关），包含 R-012 工具层与 R-013 历史知识/计时配方。插件仅自用，不对外分发。[版本记录与回滚](CHANGELOG.md)
 
 ## 这是什么
 
@@ -44,7 +44,11 @@ v1 工具入口覆盖 13 读和 6 写，保留原 170 项测试，新增 20 项�
 '{"contractVersion":1,"action":"timing.report","params":{"card":"R-012"}}' | node tools/roadbook.mjs call --input -
 ```
 
-默认禁写。写入需要 `--enable-writes` 和唯一 requestId，重试保持目标仓库和请求内容一致。请只在可信仓库使用。详见[工具层设计](design/tool-layer.md)、[统一包工具行](plugin/roadbook-2g/tools/README.md)和[DSH 真机验收提示词](plugin/roadbook-2g/tools/ACCEPTANCE.md)。R-014 收尾后工具行随统一包 `roadbook-2g` 安装、默认只读（`allowWrites:false`）；完整 PTC SDK 可见性与幂等写/复原仍按验收提示词保留未验边界。
+默认禁写。写入需要 `--enable-writes` 和唯一 requestId，重试保持目标仓库和请求内容一致。请只在可信仓库使用。详见[工具层设计](design/tool-layer.md)、[统一包工具行](plugin/roadbook-2g/tools/README.md)和[DSH 真机验收提示词](plugin/roadbook-2g/tools/ACCEPTANCE.md)。R-014 起工具行随统一包 `roadbook-2g` 安装、默认只读（`allowWrites:false`）；完整 PTC SDK 可见性与幂等写/复原仍按验收提示词保留未验边界。
+
+## R-014 收尾：统一插件包（v0.14.0）
+
+R-010 之后新增的 Tools、Preview、Review 与原独立「RoadBook 圈迹」已并入主包 `plugin/roadbook-2g/`（`0.2.0`），一个安装入口、七行独立开关：核心、澄清、图导、Tools（默认只读）、Preview、Review（默认关闭）、圈迹。本机 DSH 0.4.0-rc.1 宿主装载、逐行开关、槽位与工具可见性已验证；界面视觉观察、完整 R-012 PTC 写/复原与 Review 真机流程保留未验边界。宿主契约、备份回退与证据分层见 [design/plugin.md](design/plugin.md) §9 与 `STATE.md`；审查记录见 `git show c734b8a39fb54c0af3e063badd87621ebfaadefb:R-014/review.md`。插件仍只自用，不对外分发。
 
 ## 门禁与回执
 

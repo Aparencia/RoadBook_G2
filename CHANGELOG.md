@@ -1,5 +1,26 @@
 # CHANGELOG
 
+## [0.14.0] - 2026-12-27
+
+R-014 收尾：一个 RoadBook 本地 bundle `roadbook-2g@0.2.0` 统一管理核心、需求澄清、图导、Tools、Preview、Review 与圈迹七行（独立开关、统一安装入口）。R-010 之后新增的 Tools（R-012）、Preview/Review（R-014）与原独立圈迹并入主包；Tools 默认只读、Review 默认关闭、Preview 与圈迹只读；不对外分发插件、不安装第三方依赖。
+
+### 范围与提交
+
+- 主线整合提交 `e0bf2d8`（R-014.16）：将 feature/R-014-close 的 R-014.9–.15 净变更以 squash + 单父回执提交合入 main@55f8dc1；保留 R-013.6 已发布的 v0.12.0/v0.13.0 记录与主分支 R-012/R-013 过程文档删除。R-014 的插件/工具/设计/测试文件相对已审 feature 头（代码头 `608527d`、交接头 `d018c33`）无差异；R-015 草稿需求不纳入本版（留在 feature/R-015-sync / feature/R-014-close）。
+- R-014.9–.10：R-015.1 双向原生会话迁移可行性预研作为 R-014 A 的仓内实测样本，证据在 `tools/sync-probe/` 与 `design/plugin.md`；不导入真实对话、不调用模型回答、不安装插件、不推断宿主注册或实际续聊。
+- R-014.11–.15：统一包实现、契约测试与文档、首轮审查修复、两轮独立审查单、合并前交接文档与最终门禁读数。
+- 独立审查：首轮 must-fix 1 / should 4 / nit 2 全关闭；复审 must-fix 0 / should 0 / nit 1 已修。审查全文见 `git show c734b8a39fb54c0af3e063badd87621ebfaadefb:R-014/review.md`（docs-archive 归档 `c734b8a`）。验证边界：DSH 0.4.0-rc.1 desktop 的宿主装载/七行开关/槽位/工具可见性已验证；界面视觉观察、预览实际交互、圈迹页面渲染、完整 R-012 PTC 写/复原与 Review 真机完整流程留待用户验收；preview/trace 两行在插件页按模块名回退、无本地化标题/图标。
+
+### 归档、清点与结论留存
+
+- 5-1 归档：R-014 定稿需求单/审查单由 `archive.mjs export` 以源 `e0bf2d8` 追加到 `docs-archive`（docsCommit `c734b8a39fb54c0af3e063badd87621ebfaadefb`，父 `87031e3`）；主分支随本发布提交清点删除 `docs/specs/R-014.md`、`docs/reviews/R-014.md`；合并前交接文档 `docs/handoffs/R-014.md` 为过程材料，一并移除（内容可在 `e0bf2d8` 查看）。长期结论留在 [design/plugin.md](design/plugin.md) §9、`plugin/roadbook-2g/README.md`、本 CHANGELOG 与 STATE。
+- 用卡改变了什么决定（R-014）：4-2 独立审查把 STATE 记录区同步、preview/trace 元数据口径、Review 仅 `enabled:true` 且绝对 `roadbookRoot` 才注册、圈迹 HEAD、工具 host 先拒绝后读 cwd 以及客户端卸载断言拉回真实契约；5-1 卡以归档先行与清点删除保留归档证据，不把未验界面或 PTC 写成已验。
+- 图示取舍：沿用需求单既有 B/C 图（预览、独立审查）与 `design/plugin.md` §9.1 七行清单描述装配边界；不新增结构图（装配是清单/表格，七行职责与边界已可判定），不画 ER/类图（无数据库/类层次）。
+
+### 回滚
+
+仅在从 `v0.14.0` 创建的干净演练副本中执行 `git revert --no-commit 55f8dc1..v0.14.0`，再 `git write-tree` 与 `git rev-parse '55f8dc1^{tree}'` 核对；回滚目标是合入 R-014 前的 main `55f8dc1`（包含已发布的 v0.12.0/v0.13.0 发布记录，不含本版 R-014）。`docs-archive` 与其历史不由 git revert 删除，归档 R-014 仍可按 tag 查看。
+
 ## [0.13.0] - 2026-12-27
 
 R-013 支持从本地 `docs-archive` 查询历史需求、核对材料并复用有证据的步骤。先运行 `node tools/knowledge.mjs list`，再用 `node tools/knowledge.mjs recipe --card R-011` 查看计时示例。缺失的计时来源保留为未知，替代关系由人判断。
