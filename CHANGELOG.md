@@ -1,5 +1,49 @@
 # CHANGELOG
 
+## [0.13.0] - 2026-12-27
+
+R-013 支持从本地 `docs-archive` 查询历史需求、核对材料并复用有证据的步骤。先运行 `node tools/knowledge.mjs list`，再用 `node tools/knowledge.mjs recipe --card R-011` 查看计时示例。缺失的计时来源保留为未知，替代关系由人判断。
+
+- R-013 的独立审查覆盖 `2c358f0`。主线整合提交 `20aa124` 保留 R-012 的 `9fc2bac`，四个新增实现、测试和数据文件与审查头逐字节一致。没有必须修复项。单卡查询仅校验所读来源，整库核验另跑 `node tools/archive.mjs verify --all`。审查记录见 `git show 87031e34c2895e120d0e02a79f949bf0213c6b01:R-013/review.md`。
+- R-013 使用 2-2 和 4-2 卡区分证据可核对与做法仍然适用。5-1 卡保留下图，展示查询与配方的不同验证路径。
+
+**历史证据怎样变成可复用步骤？**
+
+```mermaid
+flowchart LR
+  A[归档清单与定稿文档] --> B[核对来源与摘要]
+  T[计时账本] --> R[按卡生成计时报告]
+  B --> K[知识页]
+  R --> K
+  C[人工整理的替代声明和步骤] --> V[检查引用与验证证据]
+  B --> V
+  R --> V
+  L[版本标签与归档提交] --> V
+  V --> K
+  V -->|校验通过| P[配方步骤与证据]
+  V -->|未通过或已替代| N[原因与空步骤]
+  N --> O
+  K --> O[Markdown 或 JSON]
+  P --> O
+```
+
+用例图不画，人与 agent 共用同一查询路径。ER 图不画，首版无独立知识库，卡号和引用约束见验收 4。
+
+### 回滚
+
+两个发布标签分别从对应的主线代码头创建。仅在从 `v0.13.0` 创建的干净演练副本中依次执行 `git revert --no-commit 9fc2bac..v0.13.0`、`git cherry-pick --no-commit v0.12.0`。用 `git write-tree` 与 `git rev-parse 'v0.12.0^{tree}'` 核对。
+
+## [0.12.0] - 2026-12-27
+
+R-012 把 RoadBook 的 13 个只读动作和 6 个写动作放进同一个版本化 JSON 接口。运行 `node tools/roadbook.mjs describe` 查看契约。写操作默认关闭，显式启用后仍需唯一请求编号。重复请求核对既有结果，归档恢复校验追加关系，计时账本临时文件保存在 Git 私有目录。
+
+- R-012.1–.8 从 `4d2abc9` 到 `9fc2bac`。工具层 `dae7030`、回归 `fc43dda`、可选 DSH 工具包 `e7ad90d`、审查 `bb28542`、修复与复审 `9fc2bac`。两个必须修复项已关闭。读适配器退出码、错误映射和测试覆盖仍有改进项。未验证 DSH 真机 PTC，不提供安装包。
+- R-012 通过 2-2 卡把任意命令执行排除在严格重试范围外。4-2 卡要求验证崩溃恢复。5-1 卡将请求流程和写入边界留在 [工具层设计](design/tool-layer.md)，完整审查见 `git show 257a17da476d3d09b8a849284e216d774f9c9d5e:R-012/review.md`。
+
+### 回滚
+
+仅在从 `v0.12.0` 创建的干净演练副本中执行 `git revert --no-commit v0.11.0..v0.12.0`。用 `git write-tree` 与 `git rev-parse 'v0.11.0^{tree}'` 核对。
+
 ## [0.11.0] - 2026-12-25
 
 第十一圈：分段计时账本——新增宿主中立的只追加账本 `docs/timing/ledger.jsonl` 与 `tools/timing.mjs`，用 `start / stop / log / exec / report` 把阶段墙钟、代理活跃、人等待、工具/门禁分开记。没有来源的时间保持 `null` / `unknown`，不补零、不猜测；`exec` 真实测量命令并保留子进程退出码。R-011 自用账本记录了一次真实 `build` 与经 `timing exec` 包装的全量 `gate`，代理活跃/人等待如实未知。本版不接 DSH，不改 `AGENTS.md`、`PROCESS.md`、`cards/`、`gate`、回执 schema、`flow`/`trace`/`archive`/`release`、插件或 `docs-archive` 格式；骨架改动仍为 3，既有 159 条测试零改动，新增 `timing.test.mjs` 11 条，共 170 条。
