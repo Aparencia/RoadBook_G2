@@ -1,5 +1,34 @@
 # CHANGELOG
 
+## [0.16.0] - 2026-12-28
+
+R-016 修复 DSH `0.4.0-rc.1` Plugins 页中 Preview/Trace 两行显示为 file URL、无本地化标题/描述/图标的问题：统一本地 bundle `roadbook-2g` 保持一个安装入口、七行独立开关与原行 ID，bundle 升至 `0.3.0`；Preview/Trace 行改用 DSH bundle 子插件裸包名 `roadbook-2g-preview`、`roadbook-2g-trace`，由根包 `dependencies` 绑定的两个第一方转发子包解析，`readPluginMeta` 可读取中英 locale 与 SVG 图标，客户端仍加载规范目录的 `preview/client.js` / `trace/client.js`。不改 DSH 安装文件、不新增独立安装入口、不安装第三方依赖、不对外发布插件包、不动 R-015 Sync。
+
+### 范围与提交
+
+- 主线整合提交 `4d5bddb`（R-016.6）：将 feature/R-016-plugin-meta 的 R-016.1–.5 净变更以 squash + 单父回执提交合入 main@072ea47；整合树 `e7dac20f8ab853bd0924f213458fc6b7873563d3` 与已审 feature 头 `cbeaef5` 的树一致（0 文件差）。保留 R-014/v0.14.0 及更早发布记录；R-015 草稿不纳入 main。
+- R-016.2 建设：bundle `roadbook-2g@0.3.0`（根与 preview/trace 规范清单一致）；`cordis.patch.yml` 七个行 ID/顺序/默认值不变，Preview/Trace 行 `name` 改为裸包名；根 `dependencies` 只含 `roadbook-2g-preview: file:./preview` 与 `roadbook-2g-trace: file:./trace`（无第三方依赖、无 devDependencies/安装脚本）；新增随仓库提交的两个第一方转发子包 `plugin/roadbook-2g/node_modules/roadbook-2g-preview`（CJS 转发 `../../preview/index.js`）与 `roadbook-2g-trace`（ESM `export * from '../../trace/index.js'`），各含与规范目录逐字节一致的中英 locale、`icon.svg`、一致的 `dsh.client` 与指向规范 `client.js` 的 `./client` 导出；`.gitignore` 只对这两个目录及其文件开例外。规范目录运行代码未改，仅版本同步 `0.3.0`。更新统一包/preview/trace README、[design/plugin.md](design/plugin.md) §10 与契约测试（plugin-unified/plugin-package/dsh-compat）。
+- R-016.3/R-016.4 审查修复与 R-016.5 复审记录：按用户「允许你刷新并复测」「批准按实测修订」最小修订验收口径并落盘批准；`files` 移除 `node_modules` 项并明确仅本地目录/link 安装（`npm pack --dry-run --json --ignore-scripts` 实测 48 文件、`node_modules/*` 0）；`plugin-unified` 递归枚举转发目录并拒绝 `files` 中任何 `node_modules` 前缀项；停用/显示口径与用户确认状态统一。
+- 独立审查（reviewer-r016，三轮独立复审）：首轮 F1–F6 全关闭，第二轮新增 F7–F9，第三轮 F7–F9 关闭，最终 must-fix 0 / should 0 / nit 0，无新增 finding。审查全文见 `git show 3a3aaf8129ff3696afbe4ae177022d981f49823e:R-016/review.md`（docs-archive 归档 `3a3aaf8`）。
+
+### 验证与边界
+
+- 宿主（DSH `0.4.0-rc.1` desktop）：`plugin_manager list_bundles` 见 `roadbook-2g@0.3.0` 七行；`list_plugins` 见 `include:roadbook-2g-preview`/`-trace` 的 `moduleName` 为裸包名、`enabled:true, fiberPhase:"active"`；`cordis_inspect` 客户端槽位见 `sidebar.right.tab.document` 的 `roadbook-2g-preview` 与 `sidebar.panellist`/`main` 的 `view-fd73c2d8-roadbook-trace` active（原生预览槽位仍在）；`Tool.listTools` 143 个工具，含 `roadbook_query`，无 `roadbook_write`、无 `roadbook_review_handoff`。本地 profile 对 `roadbook-2g-review` 有用户 `disabled:false` 覆盖（当前 active），仓库默认 `disabled:true` + `enabled:false` 未变。
+- 用户 2026-12-27 手动刷新后确认 Plugins 页两行本地化中文标题、描述和图标显示正常（未附截图）。元数据解析在离线契约中按 DSH `readPluginMeta` 同口径复现；`plugin_manager` 工具会剥掉行 `meta`，不能以其输出判 meta。
+- 用户批准的边界：停用 Preview/Trace 行在宿主侧独立生效（目标行 `enabled:false, fiberPhase:null`，其余 RoadBook 行仍 active），但当前 desktop 页面已注册的客户端槽位未随刷新移除（用户也确认界面仍能看到「圈迹」入口与「RoadBook · 图文」预览；R-014 的清理记录本轮未复现），留待后续或用户验收；重新启用并刷新后两行与圈迹入口恢复且显示正常。仅支持从工作树以本地目录/link 安装，不支持 npm tarball，勿在包目录执行 `pnpm install`。
+- 门禁：整合提交前 `node tools/gate.mjs`（main@072ea47 + 整合树）退出 0，tests 232/232、receipts 133/133、380.3s；发布提交前复跑读数与发布后干净副本复跑见 R-016.7/R-016.8 记录、tag 注解与 STATE。
+- 长期保留的未验边界：预览实际交互、圈迹页面渲染、完整 R-012 PTC 写/复原与 Review 真机流程仍留待用户验收；R-015 Sync 未产品化。
+
+### 归档、清点与结论留存
+
+- 5-1 归档：R-016 定稿需求单/审查单由 `archive.mjs export` 以源 `4d5bddb` 追加到 `docs-archive`（docsCommit `3a3aaf8129ff3696afbe4ae177022d981f49823e`，父 `c734b8a`）；主分支随本发布提交清点删除 `docs/specs/R-016.md`、`docs/reviews/R-016.md`。长期结论留在 [design/plugin.md](design/plugin.md) §10、[plugin/roadbook-2g/README.md](plugin/roadbook-2g/README.md)、本 CHANGELOG 与 STATE。
+- 用卡改变了什么决定（R-016）：2-1/2-2 把「两行显示 file URL」收敛为不改 DSH、不拆包、保持单包七行原行 ID 与独立开关的本地化元数据修复；4-1 以 DSH 源码核对 bundle 子插件/客户端导出机制；4-2 三轮独立审查把验收口径、打包边界、tool meta 不可读、README 与实际确认状态拉回事实；5-1 以归档先行、清点删除与干净副本门禁保留发布证据，不把客户端槽位边界冒称已修。
+- 图示取舍：不画新图；装配变化是清单/依赖边界，`design/plugin.md` §10 与七行清单足以判定（需求单 `## 图示` 记理由），不新增装饰图。
+
+### 回滚
+
+仅在从 `v0.16.0` 创建的干净演练副本中执行 `git revert --no-commit 072ea47..v0.16.0`，再 `git write-tree` 与 `git rev-parse '072ea47^{tree}'` 核对；回滚目标是合入 R-016 前的 main `072ea47`（含 v0.14.0 发布后证据，不含本版 R-016）。`docs-archive` 与其历史不由 git revert 删除，归档 R-016 仍可按 tag 查看。发布提交与 tag 注解见 `v0.16.0`。
+
 ## [0.14.0] - 2026-12-27
 
 R-014 收尾：一个 RoadBook 本地 bundle `roadbook-2g@0.2.0` 统一管理核心、需求澄清、图导、Tools、Preview、Review 与圈迹七行（独立开关、统一安装入口）。R-010 之后新增的 Tools（R-012）、Preview/Review（R-014）与原独立圈迹并入主包；Tools 默认只读、Review 默认关闭、Preview 与圈迹只读；不对外分发插件、不安装第三方依赖。

@@ -1,6 +1,6 @@
 # RoadBook 2G
 
-**v0.14.0 · 2026-12-27**　R-014 收尾把 Tools、Preview、Review 与圈迹并入统一本地 bundle `roadbook-2g@0.2.0`（七行独立开关），包含 R-012 工具层与 R-013 历史知识/计时配方。当前主线另含尚未发布的 R-016（Preview/圈迹行本地化显示修复，bundle `roadbook-2g@0.3.0`）。插件仅自用，不对外分发。[版本记录与回滚](CHANGELOG.md)
+**v0.16.0 · 2026-12-28**　R-016 修复 Plugins 页 Preview/Trace 两行显示为 file URL 的问题：统一本地 bundle `roadbook-2g@0.3.0`（七行独立开关、原行 ID），Preview/Trace 改用 DSH bundle 子插件裸包名并显示中英本地化标题、描述与图标；包含 R-014 统一包、R-012 工具层与 R-013 历史知识/计时配方。插件仅自用，不对外分发。[版本记录与回滚](CHANGELOG.md)
 
 ## 这是什么
 

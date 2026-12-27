@@ -42,4 +42,5 @@
 | 2026-12-27 | 明确单卡核验与归档整体核验的边界 | idea | R-013 S1 |
 | 2026-12-27 | RoadBook Sync 子插件按需双向续接本机 DSH 与 Codex 会话 | active | R-015.1 预研样本随 R-014 入 main，产品建设另裁 |
 | 2026-12-27 | 一个 RoadBook 主包统一管理核心、澄清、图导、工具、预览、独立审查和圈迹 | done | v0.14.0（R-014 收尾；R-014.11–.16；统一包 roadbook-2g@0.2.0 七行） |
-| 2026-12-27 | 修复 Plugins 页 RoadBook Preview/Trace 两行显示为 file URL、无本地化标题与图标 | active | R-016；用户「按这个方向修」「修完直接合 main 并发布」；保持单包七行独立开关 |
+| 2026-12-27 | 修复 Plugins 页 RoadBook Preview/Trace 两行显示为 file URL、无本地化标题与图标 | done | v0.16.0（R-016；bundle 0.3.0；三轮独立审查 must-fix 0 / should 0 / nit 0；用户确认两行本地化显示正常；客户端槽位清理边界留待后续） |
+| 2026-12-28 | DSH 停用 Preview/Trace 行后已注册客户端槽位未随刷新移除（宿主行已停用） | idea | R-016 留待边界；症状与证据见 design/plugin.md §10.3；需 DSH 侧查明或后续版本复核，不代表行开关失效 |
