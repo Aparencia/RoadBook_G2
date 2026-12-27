@@ -121,6 +121,8 @@ R-010 之后新增的 Tools（R-012）、Preview 与 Review（R-014）以及原�
 
 **宿主元数据限制（DSH `0.4.0-rc.1` 实查）**：`readPluginMeta` 对以 `./` 或 `file:` 开头的行返回 `undefined`，而客户端模块定位要求 preview/trace 行保持路径式模块（子路径导出会让 `locatePkgJson` 找不到包根、无法加载各自客户端）。因此这两行在 Plugins 列表按模块名回退显示、没有本地化标题/描述/图标；嵌套 `locale/*.json` 与 `icon.svg` 只保留为包资源，不声称宿主已读取。核心、澄清、图导、Tools、Review 五行按包名或子路径导出可读本地化元数据。`plugin-unified.test.mjs` 只断言七行包内 locale/icon 资源齐全，不把资源存在说成宿主已显示。
 
+> R-016 更新（2026-12-27）：上述限制是 v0.14.0（`0.2.0`）时的宿主行为；§10 已把 preview/trace 改为 bundle 子插件裸包名并修复本地化元数据显示。
+
 ### 9.2 真机宿主验证（2026-12-27，DSH `0.4.0-rc.1`，desktop profile）
 
 以下均为对正在运行的宿主调用只读检查或经用户确认的行开关，不是模拟：
@@ -151,3 +153,37 @@ R-010 之后新增的 Tools（R-012）、Preview 与 Review（R-014）以及原�
 ### 9.5 未做的界面观察（留待用户验收）
 
 Computer Use 对 DSH desktop 的访问申请超时未获授权，本轮没有截图或肉眼核对 Plugins 列表标题/图标、左栏「圈迹」入口外观、圈迹页面排版与右栏预览切换。上面的槽位/工具清点只证明运行期注册与清理，不替代界面观察；这些项明确留待用户验收。
+
+## 10. R-016：Preview/Trace 行本地化显示修复（2026-12-27）
+
+v0.14.0（`roadbook-2g@0.2.0`）在 DSH `0.4.0-rc.1` Plugins 页的预览/圈迹两行显示 `file:///…/preview/index.js` 与 `…/trace/index.js`，没有本地化标题、描述与图标。根因是宿主 `readPluginMeta(specifier, parentURL)` 只接受裸包名/子路径；旧行名为加载各自客户端必须是 `./…/index.js`，被直接返回 `undefined`。R-016 不改 DSH，改用 DSH 原生 **bundle 子插件**机制修复；仍是 `plugin/roadbook-2g` 一个安装入口、七个组件行、原行 ID 与独立开关，bundle 版本 `0.3.0`（根与 preview/trace 三份规范清单一致升级）。
+
+### 10.1 装配变化
+
+- `cordis.patch.yml` 行 ID 不变；`roadbook-2g-preview` 行 `name: roadbook-2g-preview`，`roadbook-2g-trace` 行 `name: roadbook-2g-trace`（其余五行不变，Review 仍默认 `disabled: true`、`enabled: false`、`roadbookRoot: ""`）。
+- 根 `plugin/roadbook-2g/package.json` 新增 `dependencies`：`roadbook-2g-preview: "file:./preview"`、`roadbook-2g-trace: "file:./trace"`；无 `devDependencies`、无安装脚本、无第三方依赖。`files` 不列 `node_modules`（R-016.3 更正：`npm pack` 默认排除依赖目录，原增列并不能让 tarball 带上转发子包）；本包仅支持从工作树以本地目录/link 安装，DSH 直接读取该目录，两个转发子包留在 `plugin/roadbook-2g/node_modules/`；不支持 tarball 安装，也不要在包目录执行 `pnpm install`。
+- 新增随仓库提交的第一方转发子包（`.gitignore` 显式例外，只有这两项与它们的文件不再被 `node_modules/` 忽略）：
+  - `plugin/roadbook-2g/node_modules/roadbook-2g-preview/`：`type: commonjs`，`index.js` 为 `module.exports = require('../../preview/index.js')`；`package.json` 的 `dsh.client` 与规范目录一致，`exports` 导出 `./locale/*.json`、`./icon`（本地副本）与 `./client` = `../../preview/client.js`；`locale/{zh,en}.json`、`icon.svg` 与 `plugin/roadbook-2g/preview/` 逐字节一致；`description` 中文回退 `RoadBook · 图文预览`。
+  - `plugin/roadbook-2g/node_modules/roadbook-2g-trace/`：`type: module`，`index.js` 为 `export * from '../../trace/index.js'`；`dsh.client` 与规范目录一致（`platform: web`、`immediately: true`、locale/slots inject），`./client` = `../../trace/client.js`，其余同上；`locale/{zh,en}.json`、`icon.svg` 逐字节一致。
+- 规范目录 `preview/`、`trace/` 保留原始嵌套清单、Host/客户端源码与资源；只把版本同步为 `0.3.0`。两个转发子包都不是 bundle（无 `dsh.bundle`），不能单独安装。
+
+### 10.2 DSH 机制依据（0.4.0-rc.1）
+
+- `plugin-manager` 的 bundle 行快照：`meta := metaOf(row.name, active.baseUrl ?? bundle package.json URL)`；GUI 用该快照渲染 `row.meta?.title ?? row.moduleName`。`plugin_manager` 工具在 `list_bundles` / `list_plugins` 输出前显式剥掉行 `meta`（`{ meta: _rowMeta, ...declared }`），所以不能用工具输出断言 meta 缺失或存在。
+- `app-boot` 的 `readPluginMeta(specifier, parentURL)`：对 `./`、`file:`、绝对路径返回 `undefined`；对裸包名解析 `${specifier}/locale/en.json`、`${specifier}/icon`，并在 `packageName === specifier` 时读 `package.json` 与字典；中英 `locale` 提供 `title`/`description`，`icon` 提供 SVG。
+- `app-boot` 的 `mergeBundlePlugins` / `routeBundlePlugin`：bundle patch 行若为裸包名且根 manifest 的 `dependencies`/`optionalDependencies` 声明该名字，则从 profile 的解析基准把该名字路由到该 bundle 目录，再从 bundle 的 `package.json` 按 Node 规则解析——因此 `roadbook-2g-preview` 落到 `plugin/roadbook-2g/node_modules/roadbook-2g-preview`。没有根 `dependencies` 声明就不会绑定（这是必须保留 `file:` 依赖的原因；`pnpm add link:<bundle>` 不安装被链接包自身依赖，所以子包源码随仓库提交）。
+- `client-modules` 的 `locatePkgJson`：裸包名根经 `resolveSync` 找到最近的同名 `package.json`（转发子包），`clientExportOf` 仅读取 `exports["./client"]` 字符串并与包目录 `join`，得到规范目录的 `preview/client.js` / `trace/client.js` 作为客户端 bundle（与 R-014 相对路径行最终加载的文件、packageName 都相同）。Node 本身不能直接 `require.resolve('roadbook-2g-preview/client')`：对 `exports` 目标要求 `./` 开头，会报 `ERR_INVALID_PACKAGE_TARGET`；这条只有 DSH 客户端加载器使用，契约测试直接校验解析后的绝对路径与规范文件一致。
+
+### 10.3 契约与真机验证（2026-12-27）
+
+- 离线契约：`tools/test/plugin-unified.test.mjs` 新增/更新检查：七行模块名无相对路径/file URL；根 `dependencies` 只含两个第一方子包；`node_modules` 仅两个转发子包；转发包版本/清单/客户端路径/资源与规范目录一致；以 bundle `package.json` 为基准按行模块名解析七行的 locale 与 icon（复刻 `readPluginMeta` 定位），`zh`/`en` 标题各七条互异且描述/图标合规，Preview/Trace 子包解析到转发包。`plugin-package.test.mjs`、`dsh-compat.test.mjs` 同步子包约束。目标测试 25/25 通过；全量门禁与提交读数见审查单与 `STATE.md`。
+- 真机（DSH `0.4.0-rc.1` desktop，desktop profile）：
+  - HMR 重载根行后 `plugin_manager list_bundles`：`roadbook-2g@0.3.0`，七行，行 ID 与默认值不变；preview/trace 行 `moduleName` 为 `roadbook-2g-preview` / `roadbook-2g-trace`。`list_plugins`：两行 `enabled: true, fiberPhase: "active"`，其余行不受影响。
+  - `cordis_inspect` 客户端槽位：`sidebar.right.tab.document` 含 `roadbook-2g-preview, active: true`；`sidebar.panellist` 与 `main` 各含 `view-fd73c2d8-roadbook-trace, active: true`；原生预览槽位仍在。
+  - `cordis_inspect(host, Tool.listTools)`（R-016.2 重载后）：143 个工具，含 `roadbook_query`，无 `roadbook_write`、无 `roadbook_review_handoff`；工具行默认只读、Review 仓库默认关闭未被本次改动，当前 desktop 的 Review active 来自用户 profile 覆盖且 `config.enabled:false`/`roadbookRoot:""` 仍不注册工具。
+  - 逐行开关（宿主侧）：关闭 `include:roadbook-2g-preview` → 该行 `enabled: false, fiberPhase: null`；重新启用 → `active`。关闭 `include:roadbook-2g-trace` → 同样 `enabled: false, fiberPhase: null`；重新启用 → `active`。两行停用期间 `list_plugins` 中其余 RoadBook 行仍 active。
+  - 刷新复测（用户 2026-12-27 手动刷新并确认；CUA 应用授权超时未用）：刷新后 Plugins 页 Preview/Trace 两行显示正常（本地化标题、描述、图标），`cordis_inspect` 见两行槽位 active。随后停用 Preview/Trace 两行（宿主 `enabled:false, fiberPhase:null`），用户刷新后 `cordis_inspect` 仍读到 `sidebar.right.tab.document` 的 `roadbook-2g-preview` 与 `sidebar.panellist` 的 `view-fd73c2d8-roadbook-trace` active，用户也确认界面仍能看到「圈迹」入口与「RoadBook · 图文」预览；重新启用两行（宿主 active）并刷新后，用户确认两行与圈迹入口恢复且显示正常。结论：行开关在宿主侧独立生效；当前 desktop 页面关闭行后已注册客户端槽位未随刷新移除（R-014 §9.2 第 5 条的即时清理本轮未能复现，trace 客户端代码未改），按用户 2026-12-27 批准记为 DSH 客户端边界，留待后续或用户验收，不冒称清理已验。
+  - 本地 profile `~/.dsh/profiles/desktop/cordis.patch.yml` 末尾有用户覆盖 `- id: roadbook-2g-review` / `disabled: false`，因此当前 desktop 的 Review 行 enabled true active；仓库默认（`disabled: true` + `enabled: false`）未变，未触碰该用户覆盖。
+  - 元数据：`plugin_manager` 工具输出剥掉 `meta`，无法用工具读回实时 `row.meta`。以 DSH 同款解析（bundle package.json 基准 + 子包 exports）实测：Preview 解析到 `RoadBook · 图文预览` / `RoadBook · Preview`，Trace 解析到 `RoadBook 圈迹` / `RoadBook trace`，两者 icon 为各自 SVG；其余五行解析到各自 locale/icon。2026-12-27 用户刷新后确认 Plugins 页两行中文标题、描述与图标显示正常（未附截图；按验收分层记录为界面确认）。
+  - 打包/安装边界（R-016.3）：`npm pack --dry-run --json --ignore-scripts`（仓库外临时副本）产物 48 个文件，其中 `node_modules/*` 0 个；根 `files` 不列 `node_modules`，两个转发子包随工作树存在但不进入 npm tarball。本包仅支持从工作树以本地目录/link 安装，不支持 tarball 安装，不在包目录执行 `pnpm install`。
+- 回退：`git revert` 本需求建设提交（恢复 `./preview/index.js` / `./trace/index.js` 行名、移除两个转发子包与根 `dependencies`），或关闭对应行；无持久状态迁移。

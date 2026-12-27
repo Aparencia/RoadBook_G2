@@ -14,6 +14,15 @@ test('单一安装入口声明 DSH 兼容范围，客户端不另装 bundle', ()
     assert.equal(sub.engines.dsh,pkg.engines.dsh);
     assert.equal(sub.dsh.bundle,undefined);
     assert.equal(sub.exports['./client'],'./client.js');
+    const forwarder = JSON.parse(fs.readFileSync(scriptPath(`../plugin/roadbook-2g/node_modules/roadbook-2g-${name}/package.json`), 'utf8'));
+    assert.equal(forwarder.name, `roadbook-2g-${name}`);
+    assert.equal(forwarder.version, pkg.version);
+    assert.equal(forwarder.engines.dsh, pkg.engines.dsh);
+    assert.equal(forwarder.dsh.bundle, undefined);
+    assert.deepEqual(forwarder.dsh.client, sub.dsh.client);
+    assert.equal(forwarder.exports['./client'], `../../${name}/client.js`, 'DSH clientExportOf 读取字符串并相对转发包目录拼接');
+    assert.equal(forwarder.exports['./locale/*.json'], './locale/*.json');
+    assert.equal(forwarder.exports['./icon'], './icon.svg');
   }
 });
 

@@ -1,8 +1,8 @@
 # RoadBook 圈迹（roadbook-2g-trace）
 
-统一包 `roadbook-2g` 的第七行，行 id `roadbook-2g-trace`，默认启用、可独立关闭。它不是单独安装的 bundle：安装和启停都走根目录 `plugin/roadbook-2g`。
+统一包 `roadbook-2g` 的第七行，行 id 与模块名 `roadbook-2g-trace`，默认启用、可独立关闭。它不是单独安装的 bundle：安装和启停都走根目录 `plugin/roadbook-2g`。
 
-宿主限制：本行以相对模块路径挂载以便加载自己的客户端；DSH `0.4.0-rc.1` 对路径式模块行不读取嵌套 locale/图标，插件页按模块名回退显示，功能与独立开关不受影响。
+行模块名是裸包名 `roadbook-2g-trace`，由根包 `dependencies` 声明、经 bundle 内的第一方转发子包 `node_modules/roadbook-2g-trace` 解析（规范源码与客户端仍在本目录）。DSH `readPluginMeta` 因此能解析本行的 `locale/zh.json`、`locale/en.json` 与 `icon.svg`（标题「RoadBook 圈迹」及描述、图标）；解析路径与资源一致性已验证，用户 2026-12-27 确认插件页本地化标题、描述与图标显示正常（未附截图）。转发子包与规范目录的资源逐字节一致。
 
 左侧栏常驻入口「RoadBook 圈迹」，打开一页只读的 RoadBook 2G 圈迹：当前圈七段路线（产物 / 仅声明 / 缺失）、门禁读数与历史圈列表。数据只来自受信 RoadBook 工作树里的 `node tools/trace.mjs --json`。页面不在前端重写 git 解析，也不改仓库；该命令缺失、超时或失败时显示空状态与具体原因。
 
@@ -10,7 +10,7 @@
 
 1. 安装并启用根包后，在左侧栏点圆环图标「圈迹」，主区打开圈迹页。
 2. 「刷新」重新读一次；「返回对话」回到原来的对话。
-3. 「插件」里关闭 `roadbook-2g-trace` 行，只移除本行入口、页面与只读路由；其他六行不变。
+3. 「插件」里关闭 `roadbook-2g-trace` 行会在宿主侧停用本行；当前 desktop 页面已注册的客户端入口/页面未随刷新移除（见 `design/plugin.md` §10.3），留待后续/用户验收；其他六行不受影响。
 
 ## 数据契约
 

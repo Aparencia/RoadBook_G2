@@ -14,7 +14,7 @@
       config:
         allowWrites: false
     - id: roadbook-2g-preview
-      name: ./preview/index.js
+      name: roadbook-2g-preview
     - id: roadbook-2g-review
       name: roadbook-2g/review
       disabled: true
@@ -22,4 +22,4 @@
         enabled: false
         roadbookRoot: ""
     - id: roadbook-2g-trace
-      name: ./trace/index.js
+      name: roadbook-2g-trace

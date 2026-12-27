@@ -1,6 +1,6 @@
 # RoadBook 2G
 
-**v0.14.0 · 2026-12-27**　R-014 收尾把 Tools、Preview、Review 与圈迹并入统一本地 bundle `roadbook-2g@0.2.0`（七行独立开关），包含 R-012 工具层与 R-013 历史知识/计时配方。插件仅自用，不对外分发。[版本记录与回滚](CHANGELOG.md)
+**v0.14.0 · 2026-12-27**　R-014 收尾把 Tools、Preview、Review 与圈迹并入统一本地 bundle `roadbook-2g@0.2.0`（七行独立开关），包含 R-012 工具层与 R-013 历史知识/计时配方。当前主线另含尚未发布的 R-016（Preview/圈迹行本地化显示修复，bundle `roadbook-2g@0.3.0`）。插件仅自用，不对外分发。[版本记录与回滚](CHANGELOG.md)
 
 ## 这是什么
 
@@ -48,7 +48,7 @@ v1 工具入口覆盖 13 读和 6 写，保留原 170 项测试，新增 20 项�
 
 ## R-014 收尾：统一插件包（v0.14.0）
 
-R-010 之后新增的 Tools、Preview、Review 与原独立「RoadBook 圈迹」已并入主包 `plugin/roadbook-2g/`（`0.2.0`），一个安装入口、七行独立开关：核心、澄清、图导、Tools（默认只读）、Preview、Review（默认关闭）、圈迹。本机 DSH 0.4.0-rc.1 宿主装载、逐行开关、槽位与工具可见性已验证；界面视觉观察、完整 R-012 PTC 写/复原与 Review 真机流程保留未验边界。宿主契约、备份回退与证据分层见 [design/plugin.md](design/plugin.md) §9 与 `STATE.md`；审查记录见 `git show c734b8a39fb54c0af3e063badd87621ebfaadefb:R-014/review.md`。插件仍只自用，不对外分发。
+R-010 之后新增的 Tools、Preview、Review 与原独立「RoadBook 圈迹」已并入主包 `plugin/roadbook-2g/`（`0.3.0`），一个安装入口、七行独立开关：核心、澄清、图导、Tools（默认只读）、Preview、Review（默认关闭）、圈迹。R-016 把 Preview/圈迹改为 bundle 子插件行（裸包名 `roadbook-2g-preview`、`roadbook-2g-trace`），宿主按 DSH 同口径可解析两行的中英本地化标题、描述与图标；用户 2026-12-27 确认刷新后插件页两行显示正常（未附截图）；仍是同一入口、七行、原行 ID 与独立开关。本机 DSH 0.4.0-rc.1 宿主装载、逐行开关、槽位注册与工具可见性（`Tool.listTools` 含 `roadbook_query`、无写/审查工具）已有记录；关闭 Preview/Trace 行后已注册客户端槽位未随刷新移除（R-014 记录本轮未复现），记为 DSH 客户端边界留待后续/用户验收；预览实际交互、完整 R-012 PTC 写/复原与 Review 真机流程保留未验边界。宿主契约、备份回退与证据分层见 [design/plugin.md](design/plugin.md) §9–§10 与 `STATE.md`；审查记录见 `git show c734b8a39fb54c0af3e063badd87621ebfaadefb:R-014/review.md` 与 `docs/reviews/R-016.md`。插件仍只自用，不对外分发。
 
 ## 门禁与回执
 
@@ -184,7 +184,7 @@ node tools/release.mjs check --tag v0.3.0 --reviewed-head bb2c6c0 --bundle .git/
 - [`design/docs.md`](<design/docs.md>) —— 项目文档管理：七槽位、认领制、tag 即整合证明
 - [`design/diagrams.md`](<design/diagrams.md>) —— 图导：按阶段选图、`## 图示` 写法、留存与机器判不了什么
 - [`design/requirements/`](<design/requirements/>) —— 需求澄清：三档启用、四份初始问卷包、可选标准工程手段与记录约定
-- [`design/plugin.md`](<design/plugin.md>) —— 本机 DSH 插件：宿主契约、三行生命周期、自动加载判定、R-014 收尾的统一包七行与真机验证记录
+- [`design/plugin.md`](<design/plugin.md>) —— 本机 DSH 插件：宿主契约、三行生命周期、自动加载判定、R-014 收尾的统一包七行与 R-016 子插件元数据修复及真机验证记录
 - [`plugin/roadbook-2g/`](<plugin/roadbook-2g/README.md>) —— 自用 DSH 统一 bundle：核心、澄清、图导、Tools、Preview、Review、圈迹七行独立开关；零第三方运行时依赖
 - [`tools/`](<tools/>) —— 回执工具、gate、流程入口与契约测试
 - [`cards/`](<cards/>) —— 五张流程卡：需求澄清 / 需求范围 / 分批编码 / 代码审查 / 归档交付（2-1 / 2-2 / 4-1 / 4-2 / 5-1）

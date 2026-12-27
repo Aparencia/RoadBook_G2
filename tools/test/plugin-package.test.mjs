@@ -11,7 +11,7 @@ const pkgDir = path.resolve(here, '../../plugin/roadbook-2g');
 const readJson = (rel) => JSON.parse(fs.readFileSync(path.join(pkgDir, rel), 'utf8'));
 const readText = (rel) => fs.readFileSync(path.join(pkgDir, rel), 'utf8');
 
-test('R-009 bundle：package.json 是私有纯 ESM 本地包，无第三方依赖与安装脚本', () => {
+test('R-009 bundle：package.json 是私有纯 ESM 本地包，仅两个第一方子包依赖、无第三方依赖与安装脚本', () => {
   const pkg = readJson('package.json');
   assert.equal(pkg.name, 'roadbook-2g');
   assert.equal(pkg.private, true);
@@ -19,7 +19,10 @@ test('R-009 bundle：package.json 是私有纯 ESM 本地包，无第三方依�
   assert.match(pkg.version, /^\d+\.\d+\.\d+$/);
   assert.equal(pkg.dsh?.bundle?.patch, './cordis.patch.yml');
   assert.equal(pkg.engines?.dsh, '^0.4.0-alpha.1');
-  assert.equal(pkg.dependencies, undefined);
+  assert.deepEqual(pkg.dependencies, {
+    'roadbook-2g-preview': 'file:./preview',
+    'roadbook-2g-trace': 'file:./trace',
+  }, 'R-016：根包只声明两个第一方 bundle 子插件依赖');
   assert.equal(pkg.devDependencies, undefined);
   assert.equal(pkg.scripts, undefined);
   assert.equal(pkg.dsh?.client, undefined, '根包不装客户端 UI；客户端清单在 preview/trace 的嵌套 package.json');
@@ -38,7 +41,7 @@ test('R-009 bundle：package.json 是私有纯 ESM 本地包，无第三方依�
   }
 });
 
-test('R-009 bundle：cordis.patch.yml 七行保留原三个默认启用的独立入口', () => {
+test('R-009 bundle：cordis.patch.yml 七行保留原行 ID，preview/trace 用 bundle 子包名', () => {
   const yaml = readText('cordis.patch.yml');
   assert.match(yaml, /^-\s+insert:\s*$/m);
   const rows = [...yaml.matchAll(/^\s{4}-\s+id:\s*(\S+)\s*\n\s{6}name:\s*(\S+)/gm)].map((match) => [match[1], match[2]]);
@@ -47,9 +50,9 @@ test('R-009 bundle：cordis.patch.yml 七行保留原三个默认启用的独立
     ['roadbook-2g-clarify', 'roadbook-2g/clarify'],
     ['roadbook-2g-diagram', 'roadbook-2g/diagram'],
     ['roadbook-2g-tools', 'roadbook-2g/tools'],
-    ['roadbook-2g-preview', './preview/index.js'],
+    ['roadbook-2g-preview', 'roadbook-2g-preview'],
     ['roadbook-2g-review', 'roadbook-2g/review'],
-    ['roadbook-2g-trace', './trace/index.js'],
+    ['roadbook-2g-trace', 'roadbook-2g-trace'],
   ]);
   assert.doesNotMatch(yaml.split("    - id: roadbook-2g-tools")[0], /disabled\s*:\s*true|enabled\s*:\s*false/, '三行默认启用，可独立关');
   assert.equal((yaml.match(/\bid:\s*/g) ?? []).length, 7);

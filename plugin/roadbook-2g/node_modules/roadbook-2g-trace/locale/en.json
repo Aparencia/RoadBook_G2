@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "RoadBook trace",
+    "description": "A persistent left-sidebar entry that opens a read-only page with the RoadBook 2G round trace: the current round's seven-stage route (artifact, declared only, missing), the gate readings the round carries, and the rounds before it. Data comes only from `node tools/trace.mjs --json` in the workspace checkout; the page never reads git itself and never writes to the repository. When that command is missing or fails, the page shows an empty state with the exact reason. Use Refresh to read again, and Back to conversation to return. Turning this plugin off removes only its sidebar entry and page."
+  }
+}

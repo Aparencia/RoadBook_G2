@@ -15,6 +15,14 @@ node_modules/
 # 并行工作区
 .worktrees/
 
+# DSH bundle 子插件内部包（第一方源码，随主包维护；不是第三方依赖）
+!plugin/roadbook-2g/node_modules/
+plugin/roadbook-2g/node_modules/*
+!plugin/roadbook-2g/node_modules/roadbook-2g-preview/
+!plugin/roadbook-2g/node_modules/roadbook-2g-trace/
+!plugin/roadbook-2g/node_modules/roadbook-2g-preview/**
+!plugin/roadbook-2g/node_modules/roadbook-2g-trace/**
+
 # 编辑器与系统杂物
 *.tmp
 ~$*
