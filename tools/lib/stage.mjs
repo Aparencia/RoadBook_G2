@@ -78,6 +78,11 @@ function pathspecInput(paths) {
   return paths.map((p) => `:(literal)${p}`).join('\0') + '\0';
 }
 
+// Git's diff.orderFile is presentation only. Keep every entry, including duplicates.
+export function orderedChanges(changes) {
+  return [...changes].sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+}
+
 function diffCached(root, head, env) {
   const args = ['diff', '--cached', '--name-status', '-z', '--no-renames'];
   if (head) args.push(head);
@@ -85,7 +90,7 @@ function diffCached(root, head, env) {
   if (r.code !== 0) return null;
   const changes = [];
   for (let i = 0; i + 1 < r.parts.length; i += 2) changes.push({ status: r.parts[i], path: r.parts[i + 1] });
-  return changes;
+  return orderedChanges(changes);
 }
 
 /** 暂存对比 HEAD 的变更清单；读不到返回 null */

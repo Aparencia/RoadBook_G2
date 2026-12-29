@@ -706,3 +706,92 @@ test('R017 SHA-256 stage replays both unborn and committed baselines', t => {
     if (status === 'A') sh(cwd, ['-c', 'user.name=test', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'base']);
   }
 });
+
+function specsFirst(cwd) {
+  writeFile(cwd, '.git/order', 'docs/specs/*\n');
+  sh(cwd, ['config', 'diff.orderFile', '.git/order']);
+}
+
+for (const point of ['after-effect', 'after-prepare']) {
+  test('R017 second M5 diff.orderFile ' + point, t => {
+    const expected = invoke(fixture(t), stage).data;
+    const cwd = fixture(t);
+    invoke(cwd, stage, point);
+    specsFirst(cwd);
+    const recovered = invoke(cwd, stage);
+    assert.deepEqual(recovered.data, expected);
+    assert.deepEqual(sh(cwd, ['diff', '--cached', '--name-only']).trim().split('\n'), stage.params.manifest.split('\n'));
+    sh(cwd, ['config', '--unset', 'diff.orderFile']);
+    assert.deepEqual(invoke(cwd, stage), recovered);
+  });
+}
+
+test('R017 second M5 normal stage and legacy done use stable path order', t => {
+  const expected = invoke(fixture(t), stage).data;
+  const cwd = fixture(t);
+  specsFirst(cwd);
+  assert.deepEqual(invoke(cwd, stage).data, expected);
+  const file = requestFile(cwd, stage);
+  const { checksum, ...record } = JSON.parse(fs.readFileSync(file));
+  record.response.changes.reverse();
+  fs.writeFileSync(file, sealed(record));
+  assert.deepEqual(invoke(cwd, stage).data, expected);
+  editIntent(cwd, stage, i => i.previewChanges.reverse());
+  assert.deepEqual(invoke(cwd, stage).data, expected);
+});
+
+for (const [name, edit] of Object.entries({
+  missing: i => i.previewChanges.pop(),
+  duplicate: i => i.previewChanges.push(i.previewChanges[0]),
+  extra: i => i.previewChanges.push({ path: 'unrelated.txt', status: 'A' }),
+  status: i => { i.previewChanges[0].status = 'M'; },
+  tree: i => { i.expectTree = '0'.repeat(i.expectTree.length); },
+})) {
+  test('R017 second M5 order change with corrupt ' + name, t => {
+    const cwd = fixture(t);
+    invoke(cwd, stage, 'after-effect');
+    specsFirst(cwd);
+    const tree = sh(cwd, ['write-tree']);
+    editIntent(cwd, stage, edit);
+    invoke(cwd, stage, '', name === 'tree' ? 'RECOVERY_CONFLICT' : 'STATE_CORRUPT');
+    assert.equal(sh(cwd, ['write-tree']), tree);
+  });
+}
+
+for (const mode of ['crash', 'rebase', 'retry', 'peer']) {
+  test('R017 second S2 legacy archive ' + mode, t => {
+    const cwd = archiveFixture(t);
+    const input = exportReq(card, 'v0.12.0', 'legacy');
+    const read = () => JSON.parse(fs.readFileSync(requestFile(cwd, input)));
+    invoke(cwd, input, 'after-prepare');
+    editIntent(cwd, input, i => delete i.owner);
+    if (mode === 'peer') {
+      invoke(cwd, { ...input, requestId: 'peer' });
+      for (let n = 0; n < 2; n++) {
+        invoke(cwd, input, '', 'RECOVERY_CONFLICT');
+        assert.equal(read().state, 'prepared');
+        assert.equal(read().intent.owner, undefined);
+      }
+    } else {
+      if (mode === 'rebase') invoke(cwd, exportReq('R-013', 'v0.13.0', 'peer'));
+      if (mode !== 'retry') invoke(cwd, input, 'after-effect');
+      const prepared = read();
+      assert.equal(prepared.state, 'prepared');
+      const result = invoke(cwd, input);
+      assert.equal(result.data.code, 'CREATED');
+      assert.equal(result.data.docsCommit, sh(cwd, ['rev-parse', 'docs-archive']).trim());
+      assert.deepEqual(invoke(cwd, input), result);
+      const { state, intent } = read();
+      assert.equal(state, 'done');
+      if (mode === 'retry') {
+        editIntent(cwd, input, i => delete i.owner);
+        assert.deepEqual(invoke(cwd, input), result);
+      } else {
+        assert.equal(typeof intent.owner, 'string');
+        assert.equal(intent.owner, prepared.intent.owner);
+        assert.equal(sh(cwd, ['reflog', 'show', '-1', '--format=%gs', 'docs-archive']).trim(), 'roadbook-export ' + intent.owner);
+      }
+    }
+    assert.equal(sh(cwd, ['rev-list', '--count', 'docs-archive']).trim(), mode === 'rebase' ? '2' : '1');
+  });
+}

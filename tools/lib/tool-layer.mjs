@@ -29,6 +29,7 @@ import {
 import {
   applyStage,
   checkStage,
+  orderedChanges,
   stagedChanges,
   indexIsClean,
   parseManifest,
@@ -510,7 +511,7 @@ function stageExecute(root, intent) {
 }
 
 function verifyPreview(intent, changes) {
-  if (canonicalJson(changes) !== canonicalJson(intent.previewChanges)) {
+  if (canonicalJson(changes) !== canonicalJson(orderedChanges(intent.previewChanges))) {
     throw new ToolError('STATE_CORRUPT', '暂存预演变更与目标树不符');
   }
 }
@@ -708,9 +709,15 @@ function archiveOnlyAppended(root, fromTip, toTip) {
   return Boolean(state.ok && state.tip === toTip);
 }
 
+// executeWrite persists a replacement intent before attempting the append.
+function archiveRetry(intent, oldTip) {
+  if (intent.owner && oldTip === intent.oldTip) return { status: 'retry' };
+  return { status: 'retry', intent: { ...intent, oldTip, owner: intent.owner ?? crypto.randomUUID() } };
+}
+
 function archiveRecover(root, intent) {
   const current = resolveCommit(root, ARCHIVE_REF);
-  if (current === intent.oldTip) return { status: 'retry' };
+  if (current === intent.oldTip) return archiveRetry(intent, current);
   if (!current) return { status: 'conflict', message: '归档分支被移除' };
   let appended = false;
   try { appended = archiveOnlyAppended(root, intent.oldTip, current); } catch { appended = false; }
@@ -726,7 +733,7 @@ function archiveRecover(root, intent) {
     }
     // This intent had no effect; peers only appended to the archive. Keep the
     // intent and advance its baseline so execution can append once on the new tip.
-    return { status: 'retry', intent: { ...intent, oldTip: current } };
+    return archiveRetry(intent, current);
   }
   const result = exportArchive(root, { card: intent.card, version: intent.version, sources: intent.sources });
   if (!result.ok || result.code !== 'NOOP' || result.docsCommit !== current) {
@@ -777,10 +784,12 @@ function validIntent({ action, intent, requestId, state, response }, params) {
     const tree = intent.expectTree;
     return typeof tree === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(tree)
       && (intent.head === null || (typeof intent.head === 'string' && intent.head.length === tree.length && /^[0-9a-f]+$/.test(intent.head)))
-      && (state !== 'done' || (response.tree === tree && same(response.changes, intent.previewChanges)))
       && typeof intent.gitText === 'string'
       && same(intent.paths, parseManifest(params.manifest).paths) && Array.isArray(intent.previewChanges)
-      && intent.previewChanges.every(c => typeof c?.status === 'string' && intent.paths.includes(c.path));
+      && intent.previewChanges.every(c => typeof c?.status === 'string' && intent.paths.includes(c.path))
+      && (state !== 'done' || (response.tree === tree && Array.isArray(response.changes)
+        && response.changes.every(c => typeof c?.path === 'string')
+        && same(orderedChanges(response.changes), orderedChanges(intent.previewChanges))));
   }
   if (action === 'receipt.commit') {
     const { expectTree, ...fields } = params;
@@ -827,7 +836,11 @@ function executeWrite(root, action, params, requestId, timeoutMs) {
         throw new ToolError('IDEMPOTENCY_CONFLICT', `requestId 已用于不同请求：${requestId}`);
       }
       if (!validIntent(record, params)) throw new ToolError('STATE_CORRUPT', '幂等记录的意图与请求不符');
-      if (record.state === 'done') return { data: record.response, replayed: true };
+      if (record.state === 'done') {
+        const data = record.response;
+        if (action === 'receipt.stage') data.changes = orderedChanges(data.changes);
+        return { data, replayed: true };
+      }
       const decision = handler.recover(root, params, record.intent);
       if (decision.status === 'applied') {
         const done = { ...record, state: 'done', response: decision.data };
