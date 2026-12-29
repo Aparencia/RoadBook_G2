@@ -248,3 +248,36 @@ test('R017 knowledge rejects byte-identical re-addition', t => {
   sh(dir, ['update-ref', 'refs/heads/docs-archive', restored]);
   assert.equal(json(dir, show, 1).code, 'ARCHIVE_FILE_MISMATCH');
 });
+
+for (const target of [card, 'R-010']) {
+  test('R017 second M6 merge restores ' + target, async t => {
+    const { dir, commits } = fixture(t);
+    const git = (...args) => sh(dir, args).trim();
+    const tip = commits[card];
+    assert.equal(json(dir, recipe).recipe.verified, true);
+    assert.equal(json(dir, ['show', '--card', target]).archive.docsCommit, commits[target]);
+    assert.equal(json(dir, ['list']).records.length, 2);
+    git('switch', '-q', 'docs-archive');
+    git('rm', '-qr', target);
+    const dropped = git('write-tree');
+    const parents = ['left', 'right'].map(side => git('commit-tree', dropped, '-p', tip, '-m', side));
+    git('restore', '--source=' + tip, '--staged', '--worktree', target);
+    fs.appendFileSync(path.join(dir, target, 'manifest.json'), ' \n');
+    git('add', target);
+    const modified = git('write-tree');
+    git('restore', '--source=' + tip, '--staged', '--worktree', target);
+    git('switch', '-q', '-');
+    for (const tree of [git('rev-parse', tip + '^{tree}'), modified]) {
+      const merge = git('commit-tree', tree, '-p', parents[0], '-p', parents[1], '-m', 'restore');
+      const descendant = git('commit-tree', tree, '-p', merge, '-m', 'linear child');
+      git('update-ref', 'refs/heads/docs-archive', tree === modified ? descendant : merge);
+      for (const args of [['list'], show, recipe]) {
+        await t.test(args[0] + (tree === modified ? ' modified descendant' : ' identical'), () => {
+          const result = json(dir, args, 1);
+          assert.equal(result.ok, false);
+          assert.equal(result.code, 'ARCHIVE_HISTORY_INVALID');
+        });
+      }
+    }
+  });
+}

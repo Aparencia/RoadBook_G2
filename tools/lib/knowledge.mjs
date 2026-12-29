@@ -27,6 +27,11 @@ function metadata(root) {
 function verifyCatalog(root, { tip, records }) {
   const origins = new Map();
   if (!tip) return origins;
+  // A path-filtered log can omit a merge that restored a deleted manifest.
+  // The archive has a single parent per append, so check ancestry without a path filter.
+  const merge = git(['rev-list', '--merges', '--max-count=1', tip], { cwd: root });
+  if (merge.code !== 0) fail('ARCHIVE_HISTORY_INVALID', '无法核对归档历史：' + merge.err);
+  if (merge.out.trim()) fail('ARCHIVE_HISTORY_INVALID', '归档历史含多父提交 ' + merge.out.trim());
   const index = verifyIndex(root, tip, records);
   if (!index.ok) fail(index.code, index.message);
   // ls-tree -r and git diff both omit empty subtrees. Records are flat.
