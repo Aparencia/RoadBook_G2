@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { makeRepo, scriptPath, sh, writeFile, runCli } from './helpers.mjs';
@@ -156,4 +157,58 @@ test('knowledge: damaged ledger, modified archive, unknown card and usage errors
   const error = json(dir, show, 1);
   assert.equal(error.code, 'ARCHIVE_FILE_MISMATCH');
   assert.match(error.message, /R-011\/review.md/);
+});
+test('knowledge: list, show and recipe reject damage anywhere at the archive tip', t => {
+  const { dir, commits, manifests } = fixture(t);
+  const tip = commits[card];
+  const other = manifests['R-010'];
+  const altered = patch => JSON.stringify({
+    ...other, files: other.files.map((f, i) => i === 0 ? { ...f, ...patch } : f),
+  }, null, 2) + '\n';
+  const review = 'R-010/review.md';
+  const manifest = 'R-010/manifest.json';
+  for (const [file, body, code, mode = '100644'] of [
+    ['index.json', '{"format":1,"records":[]}\n', 'ARCHIVE_INDEX_MISMATCH'],
+    ['index.json', undefined, 'ARCHIVE_ROOT_MISMATCH', '100755'],
+    ['extra', 'x', 'ARCHIVE_UNEXPECTED_ROOT_ENTRY'],
+    [review, 'fixture review for R-999\n', 'ARCHIVE_FILE_MISMATCH'],
+    [review, undefined, 'ARCHIVE_MODE_INVALID', '100755'],
+    [review, null, 'ARCHIVE_FILE_MISSING'],
+    [manifest, '{', 'ARCHIVE_MANIFEST_INVALID'],
+    [manifest, altered({}) + ' ', 'ARCHIVE_FILE_MISMATCH'],
+    [manifest, altered({ bytes: 999 }), 'ARCHIVE_FILE_MISMATCH'],
+    [manifest, altered({ sha256: '0'.repeat(64) }), 'ARCHIVE_FILE_MISMATCH'],
+    ['R-010/unlisted', 'extra', 'ARCHIVE_UNEXPECTED_FILE'],
+  ]) {
+    // Construct each damaged tip independently, without changing the working files.
+    sh(dir, ['read-tree', tip]);
+    if (body === null) sh(dir, ['update-index', '--force-remove', file]);
+    else {
+      if (body !== undefined) writeFile(dir, '.git/damage', body);
+      const blob = body === undefined ? sh(dir, ['rev-parse', tip + ':' + file]).trim()
+        : sh(dir, ['hash-object', '-w', '.git/damage']).trim();
+      sh(dir, ['update-index', '--add', '--cacheinfo', [mode, blob, file].join(',')]);
+    }
+    const tree = sh(dir, ['write-tree']).trim();
+    const damaged = sh(dir, ['commit-tree', tree, '-p', tip, '-m', 'tamper']).trim();
+    sh(dir, ['update-ref', 'refs/heads/docs-archive', damaged]);
+    for (const args of [['list'], show, recipe]) {
+      const result = json(dir, args, 1);
+      assert.equal(result.ok, false);
+      assert.equal(result.code, code, file + ' ' + args[0]);
+    }
+  }
+  sh(dir, ['update-ref', 'refs/heads/docs-archive', tip]);
+  assert.equal(json(dir, recipe).recipe.verified, true);
+});
+
+test('knowledge: empty subtrees cannot hide from recursive file listing', t => {
+  const { dir, commits } = fixture(t);
+  const tip = commits[card];
+  const tree = input => execFileSync('git', ['mktree'], { cwd: dir, input, encoding: 'utf8' }).trim();
+  const nested = tree(sh(dir, ['ls-tree', tip + ':R-010']) + '040000 tree ' + tree('') + '\tempty\n');
+  const root = tree(sh(dir, ['ls-tree', tip]).replace(/[a-f0-9]{40}\tR-010/, nested + '\tR-010'));
+  const damaged = sh(dir, ['commit-tree', root, '-p', tip, '-m', 'extra empty tree']).trim();
+  sh(dir, ['update-ref', 'refs/heads/docs-archive', damaged]);
+  assert.equal(json(dir, show, 1).code, 'ARCHIVE_UNEXPECTED_FILE');
 });

@@ -2,8 +2,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { git, gitBuffer } from './git.mjs';
-import { listArchive, verifyArchiveTag } from './archive.mjs';
+import { git, gitBuffer, gitZ } from './git.mjs';
+import { listArchive, verifyArchiveTag, verifyIndex, verifyRecordTree } from './archive.mjs';
 import { readLedger, buildReport } from './timing.mjs';
 
 function fail(code, message) {
@@ -22,10 +22,40 @@ function metadata(root) {
   return data;
 }
 
-// 同一次查询固定归档头，按需核对归档副本及其原始提交，避免把后续工作树内容当作历史。
+// Verify the same pinned tip for all commands, before filtering by card or query.
+// Tag and timing evidence remain separate recipe checks.
+function verifyCatalog(root, { tip, records }) {
+  const origins = new Map();
+  if (!tip) return origins;
+  const index = verifyIndex(root, tip, records);
+  if (!index.ok) fail(index.code, index.message);
+  // ls-tree -r and git diff both omit empty subtrees. Records are flat.
+  const dirs = gitZ(['ls-tree', '-r', '-d', '-z', '--name-only', tip], { cwd: root });
+  if (dirs.code !== 0) fail('ARCHIVE_TREE_FAILED', dirs.err);
+  const nested = dirs.parts.find(name => name.includes('/'));
+  if (nested) fail('ARCHIVE_UNEXPECTED_FILE', tip + ':' + nested + ' 不应包含子目录');
+  for (const manifest of records) {
+    const { card } = manifest;
+    const checked = verifyRecordTree(root, tip, card, manifest);
+    if (!checked.ok) fail(checked.code, checked.message);
+    const location = card + '/manifest.json';
+    const added = git(['log', '-1', '--format=%H', '--diff-filter=A', tip, '--', location], { cwd: root });
+    const docsCommit = added.out.trim();
+    if (added.code !== 0 || !docsCommit) fail('ARCHIVE_RECORD_MISSING', '无法定位 ' + location);
+    if (docsCommit !== tip) {
+      const diff = git(['diff', '--quiet', docsCommit, tip, '--', card], { cwd: root });
+      if (diff.code !== 0) fail('ARCHIVE_FILE_MISMATCH', card + ' 与首次归档 ' + docsCommit + ' 不符');
+    }
+    origins.set(card, docsCommit);
+  }
+  return origins;
+}
+
+// 同一次查询固定归档头，按需核对原始提交。
 function catalog(root) {
   const archive = listArchive(root);
   if (!archive.ok) fail(archive.code, archive.message);
+  const origins = verifyCatalog(root, archive);
   const records = new Map(archive.records.map(item => [item.card, item]));
   const cache = new Map();
   function read(card, file) {
@@ -33,20 +63,17 @@ function catalog(root) {
     if (cache.has(key)) return cache.get(key);
     const entry = records.get(card)?.files.find(f => f.path === file);
     if (!entry) fail('ARCHIVE_FILE_MISSING', key);
-    const locations = [archive.tip + ':' + key, entry.sourceCommit + ':' + entry.sourcePath];
-    let content;
-    for (const location of locations) {
-      const result = gitBuffer(['show', location], { cwd: root });
-      if (result.code !== 0 || result.out.length !== entry.bytes ||
-          createHash('sha256').update(result.out).digest('hex') !== entry.sha256) {
-        fail('ARCHIVE_FILE_MISMATCH', location + ' 与 ' + card + '/manifest.json 不符');
-      }
-      content = result.out.toString('utf8');
+    const location = entry.sourceCommit + ':' + entry.sourcePath;
+    const result = gitBuffer(['show', location], { cwd: root });
+    if (result.code !== 0 || result.out.length !== entry.bytes ||
+        createHash('sha256').update(result.out).digest('hex') !== entry.sha256) {
+      fail('ARCHIVE_FILE_MISMATCH', location + ' 与 ' + card + '/manifest.json 不符');
     }
+    const content = result.out.toString('utf8');
     cache.set(key, content);
     return content;
   }
-  return { records, read, tip: archive.tip, branch: archive.branch };
+  return { records, read, origins, tip: archive.tip, branch: archive.branch };
 }
 
 function relationships(catalog, replacements) {
@@ -141,13 +168,7 @@ export function knowledge(root, { command, card, query }) {
   for (const entry of manifest.files) read(card, entry.path);
   const spec = read(card, 'spec.md');
   const location = card + '/manifest.json';
-  const added = git(['log', '-1', '--format=%H', '--diff-filter=A', tip, '--', location], { cwd: root });
-  const docsCommit = added.out.trim();
-  if (added.code !== 0 || !docsCommit) fail('ARCHIVE_RECORD_MISSING', '无法定位 ' + location);
-  if (docsCommit !== tip) {
-    const diff = git(['diff', '--quiet', docsCommit, tip, '--', card], { cwd: root });
-    if (diff.code !== 0) fail('ARCHIVE_FILE_MISMATCH', card + ' 与首次归档 ' + docsCommit + ' 不符');
-  }
+  const docsCommit = catalogData.origins.get(card);
   const ledger = readLedger(root);
   if (!ledger.ok) fail(ledger.code, ledger.message);
   const report = buildReport(ledger.records, card);
