@@ -39,12 +39,19 @@ function verifyCatalog(root, { tip, records }) {
     const checked = verifyRecordTree(root, tip, card, manifest);
     if (!checked.ok) fail(checked.code, checked.message);
     const location = card + '/manifest.json';
-    const added = git(['log', '-1', '--format=%H', '--diff-filter=A', tip, '--', location], { cwd: root });
-    const docsCommit = added.out.trim();
+    // Follow the pinned history, without treating a later re-add as the origin.
+    const added = git(['log', '--full-history', '--reverse', '--no-renames', '--format=%H',
+      '--diff-filter=A', tip, '--', location], { cwd: root });
+    const [docsCommit, readded] = added.out.trim().split('\n');
     if (added.code !== 0 || !docsCommit) fail('ARCHIVE_RECORD_MISSING', '无法定位 ' + location);
+    if (readded) fail('ARCHIVE_FILE_MISMATCH', location + ' 在首次归档 ' + docsCommit + ' 后重复加入');
     if (docsCommit !== tip) {
-      const diff = git(['diff', '--quiet', docsCommit, tip, '--', card], { cwd: root });
-      if (diff.code !== 0) fail('ARCHIVE_FILE_MISMATCH', card + ' 与首次归档 ' + docsCommit + ' 不符');
+      // Compare directory objects, including modes and empty subtrees.
+      const trees = git(['rev-parse', docsCommit + ':' + card, tip + ':' + card], { cwd: root });
+      const [first, current] = trees.out.trim().split('\n');
+      if (trees.code !== 0 || !first || first !== current) {
+        fail('ARCHIVE_FILE_MISMATCH', card + ' 与首次归档 ' + docsCommit + ' 不符');
+      }
     }
     origins.set(card, docsCommit);
   }

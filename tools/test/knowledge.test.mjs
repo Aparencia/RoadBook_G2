@@ -212,3 +212,39 @@ test('knowledge: empty subtrees cannot hide from recursive file listing', t => {
   sh(dir, ['update-ref', 'refs/heads/docs-archive', damaged]);
   assert.equal(json(dir, show, 1).code, 'ARCHIVE_UNEXPECTED_FILE');
 });
+
+for (const target of [card, 'R-010']) {
+  test('R017 knowledge rejects re-added directory: ' + target, async t => {
+    const { dir, commits } = fixture(t);
+    const tip = commits[card];
+    for (const args of [show, recipe]) {
+      const page = json(dir, args);
+      assert.equal(page.archive.docsCommit, tip);
+      assert.equal(page.recipe.verified, true);
+    }
+    sh(dir, ['switch', '-q', 'docs-archive']);
+    sh(dir, ['rm', '-qr', target]);
+    sh(dir, ['commit', '-qm', 'drop']);
+    sh(dir, ['restore', '--source=' + tip, '--staged', '--worktree', target]);
+    fs.appendFileSync(path.join(dir, target, 'manifest.json'), '  \n');
+    sh(dir, ['commit', '-qam', 're-add']);
+    sh(dir, ['switch', '-q', '-']);
+    for (const args of [['list'], show, recipe]) {
+      await t.test(args[0], () => {
+        const result = json(dir, args, 1);
+        assert.equal(result.ok, false);
+        assert.equal(result.code, 'ARCHIVE_FILE_MISMATCH');
+      });
+    }
+  });
+}
+
+test('R017 knowledge rejects byte-identical re-addition', t => {
+  const { dir, commits } = fixture(t);
+  const tip = commits[card];
+  const tree = rev => sh(dir, ['rev-parse', rev + '^{tree}']).trim();
+  const dropped = sh(dir, ['commit-tree', tree(commits['R-010']), '-p', tip, '-m', 'drop']).trim();
+  const restored = sh(dir, ['commit-tree', tree(tip), '-p', dropped, '-m', 'restore']).trim();
+  sh(dir, ['update-ref', 'refs/heads/docs-archive', restored]);
+  assert.equal(json(dir, show, 1).code, 'ARCHIVE_FILE_MISMATCH');
+});
