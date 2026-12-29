@@ -107,3 +107,16 @@ test('非本机执行：workingDirectory.host 非空时拒绝且不读取 cwd、
   effects.forEach(fn => fn());
   assert.equal(tools.size, 0);
 });
+
+test('offline tools reject missing installation, relative paths and broken contracts', async t => {
+  const cwd = project(t);
+  assert.throws(() => apply({}, { roadbookRoot: '.' }), { code: 'NOT_ROADBOOK_REPO' });
+  assert.throws(() => apply({}, { roadbookRoot: path.join(cwd, 'missing') }), { code: 'ENOENT' });
+  const { tools, execution, dispose } = mount(cwd, true);
+  t.after(dispose);
+  writeFile(cwd, 'tools/contracts/roadbook.v1.json', '{');
+  assert.throws(() => apply({}, { roadbookRoot: cwd }), SyntaxError);
+  await assert.rejects(tools.get('roadbook_write').execute(write, execution), { code: 'UNSUPPORTED_CONTRACT_VERSION' });
+  assert.equal(fs.existsSync(path.join(cwd, '.git/roadbook-2g')), false);
+  assert.equal(fs.existsSync(path.join(cwd, 'docs')), false);
+});

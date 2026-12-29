@@ -222,13 +222,14 @@ function executeRead(root, action, params) {
     parsed = null;
   }
   if (proc.status === 0 && parsed && parsed.ok === true) return ok(parsed);
+  const exitCode = proc.status === 2 ? 2 : 1;
   if (parsed && parsed.ok === false) {
-    const code = typeof parsed.code === 'string' ? parsed.code : (parsed.fatal ?? 'TOOL_FAILED');
+    const code = typeof parsed.code === 'string' ? parsed.code : (typeof parsed.fatal === 'string' ? parsed.fatal : 'TOOL_FAILED');
     const message = parsed.message ?? parsed.detail ?? parsed.code ?? `${action} 失败`;
-    return fail(code, String(message), { details: parsed });
+    throw new ToolError(code, String(message), { exitCode, details: parsed });
   }
   const diagnostic = (proc.stderr || proc.stdout || proc.error?.message || `${action} 无输出`).trim().slice(0, 1000);
-  return fail(proc.status === 2 ? 'TOOL_USAGE_ERROR' : 'TOOL_FAILED', diagnostic, { details: { exit: proc.status } });
+  throw new ToolError(proc.status === 2 ? 'TOOL_USAGE_ERROR' : 'TOOL_FAILED', diagnostic, { exitCode, details: { exit: proc.status } });
 }
 
 // ---------------------------------------------------------------------------
@@ -839,7 +840,6 @@ export function invokeRoadbook(request, options = {}) {
     };
     if (action.kind === 'read') {
       const result = executeRead(root, action.name, params);
-      if (!result.ok) throw new ToolError(result.code, result.message, { details: result.details });
       return { envelope: { contractVersion: 1, ok: true, action: action.name, requestId: request.requestId ?? null, replayed: false, data: checked(result.data) }, exitCode: 0 };
     }
     const caller = options.callerCwd ? repoRoot(options.callerCwd) : null;

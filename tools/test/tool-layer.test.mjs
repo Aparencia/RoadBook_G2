@@ -62,3 +62,20 @@ test('v1 rejects missing or null params and fails closed on invalid ids and writ
   assert.equal(fs.existsSync(path.join(dir, 'docs')), false);
   assert.equal(fs.existsSync(path.join(dir, '.git/roadbook-2g')), false);
 });
+
+test('v1 errors cover all direct codes including conditional fallbacks', () => {
+  const { errors } = JSON.parse(fs.readFileSync(scriptPath('contracts/roadbook.v1.json')));
+  const codes = new Set();
+  for (const file of ['lib/tool-layer.mjs', 'roadbook.mjs']) {
+    const source = fs.readFileSync(scriptPath(file), 'utf8');
+    for (const [, code] of source.matchAll(/['"]([A-Z][A-Z_]+)['"]/g)) {
+      // Exclude Git tokens, system errors, success codes and upstream-only comparisons.
+      if (!['HEAD', 'SIGKILL', 'ENOENT', 'OK', 'NOOP', 'CREATED', 'LEDGER_LOCKED',
+        'COMMIT_REJECTED', 'POST_COMMIT_MISMATCH'].includes(code)) codes.add(code);
+    }
+  }
+  const missing = table => [...codes].filter(code => !Object.hasOwn(table, code));
+  assert.deepEqual(missing(errors), []);
+  const { TIMESTAMP_INVALID, ...incomplete } = errors;
+  assert.deepEqual(missing(incomplete), ['TIMESTAMP_INVALID']);
+});

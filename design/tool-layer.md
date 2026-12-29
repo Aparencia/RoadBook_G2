@@ -1,4 +1,4 @@
-# RoadBook v1 工具层（R-012 建设中）
+# RoadBook v1 工具层（R-012 / R-017）
 
 机器定义见 [roadbook.v1.json](../tools/contracts/roadbook.v1.json)。CLI 运行 `node tools/roadbook.mjs describe`，或以 `call --input -` 读取一条 JSON。必须指定 contractVersion、action、params。读可省略 requestId。写必须同时给出 `--enable-writes` 和 1 到 128 位 ASCII 字母、数字、点、下划线、冒号或连字符组成的 requestId。禁止在此入口调用 timing.exec。
 
@@ -60,7 +60,20 @@ flowchart TD
 | timing.stop | timing stop | 关闭阶段 |
 | timing.log | timing log | 记区间 |
 
-读动作原样保留旧 JSON 在 data。写动作将旧工具状态移至外层 ok，操作结果位于 data。退出 0 为成功，1 为业务失败，2 为请求或环境错误。未知字段、空 params 为 INVALID_REQUEST，契约版本错误为 UNSUPPORTED_CONTRACT_VERSION，未注册动作为 UNKNOWN_ACTION。旧业务错误如 LEDGER_CORRUPT、ID_CONFLICT 原码保留。无字符串错误码的失败使用 TOOL_FAILED，细节见 error.details。结果类型不符返回 RESULT_INVALID。其余见契约 errors。
+读动作保留旧 JSON，写动作将旧工具状态移至外层 ok。下表描述 CLI 信封，插件将失败转换为异常。
+
+| 旧 CLI 或入口条件 | v1 数据或 error.code | 退出码 |
+| --- | --- | --- |
+| 读成功，旧退出 0、ok:true | data 为原 JSON，通过结果校验 | 0 |
+| 读失败，旧退出 1、ok:false | 原字符串 code（如 LEDGER_CORRUPT），否则取字符串 fatal，再否则 TOOL_FAILED | 1 |
+| 读失败，旧退出 2、ok:false | 同上，如 RANGE_INVALID | 2 |
+| 无有效结果信封，如 diagram 未知图类、receipt show 无效修订 | 旧退出 2 用 TOOL_USAGE_ERROR，其他用 TOOL_FAILED | 2 或 1 |
+| 写业务失败，如重复开窗、区间冲突、提交拒绝 | PHASE_ALREADY_OPEN、ID_CONFLICT、COMMIT_REJECTED 等原码 | 1 |
+| 写参数通过 schema 后的计时格式错误 | TIMESTAMP_INVALID、LABEL_INVALID、SOURCE_INVALID 等 | 2 |
+| v1 请求格式、参数组合、版本、动作或工作树错误 | INVALID_REQUEST、UNSUPPORTED_CONTRACT_VERSION、UNKNOWN_ACTION、NOT_ROADBOOK_REPO | 2 |
+| 写未启用、缺写请求号、请求号非法、成功结果不合契约 | WRITES_DISABLED、REQUEST_ID_REQUIRED、INVALID_REQUEST_ID、RESULT_INVALID | 1 |
+
+契约 errors 收录入口直接生成的码。旧工具透传码是开放集合，例如 ARCHIVE_CONFLICT、ARCHIVE_SOURCE_INCOMPLETE、STAGE_MISMATCH。读失败的原始错误 JSON 保存在 error.details。参数先过 schema，因此某些计时参数会先返回 INVALID_REQUEST。
 
 ## 六写恢复
 
