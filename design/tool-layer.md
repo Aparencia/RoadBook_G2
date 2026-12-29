@@ -21,7 +21,8 @@ flowchart TD
   Recover -->|无效果| Apply[执行写动作]
   Prepare --> Apply
   Apply --> Done[原子发布 done]
-  Recover -->|已生效| Done
+  Recover -->|核验已生效| Done
+  Recover -->|清单不匹配| Failed[业务失败，清理 prepared]
   Recover -->|冲突| Error[拒绝重做]
   Journal -->|done| Replay[重放已存响应]
 ```
@@ -75,16 +76,18 @@ flowchart TD
 | v1 请求格式、参数组合、版本、动作或工作树错误 | INVALID_REQUEST、UNSUPPORTED_CONTRACT_VERSION、UNKNOWN_ACTION、NOT_ROADBOOK_REPO | 2 |
 | 写未启用、缺写请求号、请求号非法、成功结果不合契约 | WRITES_DISABLED、REQUEST_ID_REQUIRED、INVALID_REQUEST_ID、RESULT_INVALID | 1 |
 
-契约 errors 收录入口直接生成的码。旧工具透传码是开放集合，例如 ARCHIVE_CONFLICT、ARCHIVE_SOURCE_INCOMPLETE、STAGE_MISMATCH。读失败的原始错误 JSON 保存在 error.details。参数先过 schema，因此某些计时参数会先返回 INVALID_REQUEST。
+契约 errors 收录入口直接生成的码。源码测试只检查当前直接字面量错误码，包括 new ToolError 和 fail 的首参数、其中的条件分支与回退值、错误信封的 code。扫描按当前写法匹配，不能证明动态拼接、变量透传或新写法的覆盖率。旧工具透传码是开放集合，例如 ARCHIVE_CONFLICT、ARCHIVE_SOURCE_INCOMPLETE、STAGE_MISMATCH。读失败的原始错误 JSON 保存在 error.details。参数先过 schema，因此某些计时参数会先返回 INVALID_REQUEST。
 
 ## 六写恢复
 
 参数指纹按对象键排序，数组顺序保留。请求账文件名为 requestId 的 SHA-256，内容使用 SHA-256 校验意外损坏，并核对所属 git-dir。校验不提供对抗主动重算的防篡改保证。账本缺失与新请求无法区分，禁止手工删除状态。进程写临时文件、fsync 后 rename 发布 prepared 或 done。重试核对指纹，冲突不执行。重放和恢复前按动作检查 intent 与请求匹配，损坏返回 STATE_CORRUPT。写锁复用 R-011 的 PID 与唯一票据队列，等待超时返回 IDEMPOTENCY_IN_PROGRESS，不按年龄夺锁。CLI 同步等待写子进程，写进程无响应异常退出时，前台进程用零等待锁扫描回收死票据。若前台进程也被杀，或直接调用库时进程退出，仍由下一位写者接管。默认等待 35 秒，短超时只从库调用选项注入。
 
 - timing.start、timing.stop、timing.log 使用 `api-` 加 requestId SHA-256 前 32 位作为记录 id。log 显式 id 优先，不同请求使用同一业务 id 时相同内容 NOOP，不同内容 ID_CONFLICT。stop 记录 closes。重试先找同 id 的完整记录，再核对开窗状态。账本保留原始前缀，追加后整本原子替换；整本替换的临时文件写在目标实际 git-dir 的 `roadbook-2g/tmp/`（不进入工作树），每次计时写持锁只清理该私有目录中 `ledger-*.tmp` 残留，不按名字删除工作树文件。git-dir 与工作树跨卷导致 rename 失败时失败关闭为 `LEDGER_WRITE_FAILED`，不写账本也不在工作树落临时文件。
-- receipt.stage 保存基线、清单和预演树。真实索引等于目标时读回 blob。仅基线干净且重新预演仍匹配时允许补做。
+- receipt.stage 保存基线、清单、预演树和变更明细。树与非空基线使用同一对象格式（40 或 64 位十六进制）。真实索引等于目标时，从索引读回路径、状态与 blob，按正常暂存的清单判据核验。全部或部分路径无变化均返回 STAGE_MISMATCH。仅基线干净且重新预演仍匹配时允许补做。恢复时预演明细须与实际索引或重新预演的完整变更一致，重放时须与已存结果一致，否则返回 STATE_CORRUPT。
 - receipt.commit 调用原 commitBatch。若分支前移，核对父提交、树、标题、正文和五项回执。对象已写但 ref 未更新时，仍须原分支与原索引才能重试。Git hook 拒绝仍有效。
-- archive.export 将源版本固定到完整 SHA。对账以旧归档头、增加该卡时的提交及旧工具的 manifest 同一性为据。恢复返回新增该卡时的 docsCommit。若归档头在意图创建后前移，恢复先验证从旧头到当前头的每个提交都是正常追加（单父、只新增一张卡的目录、index.json 等于各 manifest 的规范索引、既有归档文件逐字节保持，且新增卡的实际文件树、mode、文件集合、字节数与 SHA-256 都与 manifest 一致，100644 blob），再按情况对账：prepared 尚未生效且当前没有该卡时，把基线推进到当前头并持久化后重试；卡已存在且 manifest 与意图一致时，用 prepared 的随机标识核对本地 Git reflog 的更新记录，本请求追加才恢复 CREATED，对端已追加则返回当前头 NOOP。标识不进归档树或提交消息。旧版无标识的意图仍按父提交推断归属，未完成恢复前清除或过期 reflog 会丢失归属证据；该需求已有其他版本/内容、头被改写、索引或新增卡文件树不合法时仍失败关闭为 RECOVERY_CONFLICT，保留 prepared 意图。
+- archive.export 将源版本固定到完整 SHA。对账以旧归档头、增加该卡时的提交及旧工具的 manifest 同一性为据。恢复返回新增该卡时的 docsCommit。若归档头在意图创建后前移，恢复先验证从旧头到当前头的每个提交都是正常追加（单父、只新增一张卡的目录、index.json 等于各 manifest 的规范索引、既有归档文件逐字节保持，且新增卡的实际文件树、mode、文件集合、字节数与 SHA-256 都与 manifest 一致，100644 blob），再按情况对账：prepared 尚未生效且当前没有该卡时，把基线推进到当前头并持久化后重试；卡已存在时仍需核对 manifest 与意图一致。不同版本或内容、非追加改写、索引或新增卡文件树不合法均返回 RECOVERY_CONFLICT 并保留 prepared。
+  - 目标在原基线已存在时返回 NOOP。基线之后新增的目标，按新增提交查本机 reflog 的唯一更新记录。新意图的 owner 是小写 UUID v4 字符串，只写入请求账和 reflog。标识相同恢复 CREATED 和实际父提交，另一合法标识或旧 CLI 直接追加的空消息记录确认对端写入，返回当前头 NOOP。
+  - 空消息记录与缺少记录有别。记录过期、缺失、歧义、不可读或消息无法识别时，返回 RECOVERY_CONFLICT，保留 prepared。旧版缺 owner 的账仍可重放 done 或在尚无目标时补做。若基线后出现同目标而旧意图无法区分归属，同样保留 prepared 并报冲突，不按父提交猜测。
 - 依赖事实变化时返回 RECOVERY_CONFLICT。直接执行旧 CLI 不受调用级请求账保护。保证范围为本机进程崩溃与重试，不含掉电、手工清理 .git、外部 hook 的任意副作用或其他机器。
 
 ## 可复跑验证

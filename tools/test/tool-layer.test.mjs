@@ -63,17 +63,25 @@ test('v1 rejects missing or null params and fails closed on invalid ids and writ
   assert.equal(fs.existsSync(path.join(dir, '.git/roadbook-2g')), false);
 });
 
-test('v1 errors cover all direct codes including conditional fallbacks', () => {
-  const { errors } = JSON.parse(fs.readFileSync(scriptPath('contracts/roadbook.v1.json')));
+// Only current literal sites: first arguments (including fallback branches)
+// and CLI error envelopes. Dynamic upstream codes require separate review.
+function directCodes(source) {
   const codes = new Set();
-  for (const file of ['lib/tool-layer.mjs', 'roadbook.mjs']) {
-    const source = fs.readFileSync(scriptPath(file), 'utf8');
-    for (const [, code] of source.matchAll(/['"]([A-Z][A-Z_]+)['"]/g)) {
-      // Exclude Git tokens, system errors, success codes and upstream-only comparisons.
-      if (!['HEAD', 'SIGKILL', 'ENOENT', 'OK', 'NOOP', 'CREATED', 'LEDGER_LOCKED',
-        'COMMIT_REJECTED', 'POST_COMMIT_MISMATCH'].includes(code)) codes.add(code);
-    }
+  for (const [, arg] of source.matchAll(/(?:new ToolError|\bfail)\(\s*([^,\n]+)/g)) {
+    for (const [, code] of arg.matchAll(/(?:^|[?:])\s*['"]([A-Z][A-Z0-9_]*)['"]/g)) codes.add(code);
   }
+  for (const [, code] of source.matchAll(/(?:error:\s*|return\s+)\{\s*code:\s*['"]([A-Z][A-Z0-9_]*)['"],\s*message\b/g)) {
+    codes.add(code);
+  }
+  return codes;
+}
+
+test('v1 errors cover current literal direct codes and conditional fallbacks', () => {
+  const { errors } = JSON.parse(fs.readFileSync(scriptPath('contracts/roadbook.v1.json')));
+  const codes = directCodes(['lib/tool-layer.mjs', 'roadbook.mjs']
+    .map(file => fs.readFileSync(scriptPath(file), 'utf8')).join('\n'));
+  assert.deepEqual([...directCodes("if (code === 'OTHER') fail('E2_TEST', message); // 'UNRELATED_TOKEN'")], ['E2_TEST']);
+  for (const code of ['TOOL_USAGE_ERROR', 'ARCHIVE_FAILED', 'INTERNAL_ERROR']) assert.ok(codes.has(code), code);
   const missing = table => [...codes].filter(code => !Object.hasOwn(table, code));
   assert.deepEqual(missing(errors), []);
   const { TIMESTAMP_INVALID, ...incomplete } = errors;

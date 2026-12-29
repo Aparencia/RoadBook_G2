@@ -605,3 +605,104 @@ test('all six writes: immediate crash hygiene, peer before retry and full normal
   const normal = exercise('');
   for (const point of ['after-prepare', 'after-effect', 'after-done', 'special']) assert.deepEqual(exercise(point), normal, point);
 });
+
+function editIntent(cwd, input, edit) {
+  const file = requestFile(cwd, input);
+  const { checksum, ...record } = JSON.parse(fs.readFileSync(file));
+  edit(record.intent);
+  fs.writeFileSync(file, sealed(record));
+}
+
+for (const mode of ['expired', 'missing', 'legacy', 'direct', 'own', 'array', 'malformed']) {
+  test('R017 archive ownership: ' + mode, async t => {
+    const cwd = archiveFixture(t);
+    const input = exportReq(card, 'v0.12.0', 'original');
+    const peer = mode === 'legacy' || mode === 'direct';
+    invoke(cwd, input, peer ? 'after-prepare' : 'after-effect');
+    if (peer) {
+      if (mode === 'legacy') editIntent(cwd, input, i => delete i.owner);
+      const { exportArchive } = await import('../lib/archive.mjs');
+      assert.equal(exportArchive(cwd, input.params).code, 'CREATED');
+    } else if (mode === 'expired' || mode === 'missing') {
+      assert.match(sh(cwd, ['reflog', 'show', 'docs-archive']), /roadbook-export /);
+      if (mode === 'expired') sh(cwd, ['reflog', 'expire', '--expire=now', 'refs/heads/docs-archive']);
+      else sh(cwd, ['reflog', 'delete', 'docs-archive@{0}']);
+      assert.equal(sh(cwd, ['reflog', 'show', 'docs-archive']), '');
+    } else if (mode === 'array' || mode === 'malformed') {
+      editIntent(cwd, input, i => { i.owner = mode === 'array' ? [i.owner] : '-'.repeat(36); });
+    }
+    const tip = sh(cwd, ['rev-parse', 'docs-archive']).trim();
+    if (mode === 'own' || mode === 'direct') {
+      const recovered = invoke(cwd, input);
+      assert.equal(recovered.data.code, peer ? 'NOOP' : 'CREATED');
+      assert.equal(recovered.data.docsCommit, tip);
+      assert.deepEqual(invoke(cwd, input), recovered);
+    } else {
+      const error = ['array', 'malformed'].includes(mode) ? 'STATE_CORRUPT' : 'RECOVERY_CONFLICT';
+      for (let n = 0; n < 2; n++) {
+        invoke(cwd, input, '', error);
+        assert.equal(JSON.parse(fs.readFileSync(requestFile(cwd, input))).state, 'prepared');
+      }
+    }
+    assert.equal(sh(cwd, ['rev-list', 'docs-archive']).trim(), tip);
+  });
+}
+
+for (const partial of [false, true]) {
+  test('R017 unchanged manifest, partial=' + partial, t => {
+    const cwd = fixture(t);
+    sh(cwd, ['add', 'unrelated.txt']);
+    sh(cwd, ['commit', '-qm', 'baseline']);
+    const input = req('receipt.stage', { manifest: 'unrelated.txt' + (partial ? '\n' + stage.params.manifest : '') });
+    const normal = invoke(cwd, input, '', 'STAGE_MISMATCH');
+    invoke(cwd, input, 'after-prepare');
+    assert.deepEqual(invoke(cwd, input, '', 'STAGE_MISMATCH').error, normal.error);
+    assert.equal(sh(cwd, ['diff', '--cached', '--name-only']), '');
+    assert.equal(fs.existsSync(requestFile(cwd, input)), false);
+  });
+}
+
+for (const [name, edit] of Object.entries({
+  empty: i => { i.previewChanges = []; },
+  missing: i => i.previewChanges.pop(),
+  duplicate: i => i.previewChanges.push(i.previewChanges[0]),
+  status: i => { i.previewChanges[0].status = 'M'; },
+  invalid: i => { i.previewChanges[0].status = '?'; },
+  oid: i => { i.expectTree = 'g'.repeat(40); },
+})) {
+  test('R017 resealed stage: ' + name, t => {
+    const cwd = fixture(t);
+    invoke(cwd, stage, 'after-effect');
+    const tree = sh(cwd, ['write-tree']);
+    editIntent(cwd, stage, edit);
+    invoke(cwd, stage, '', 'STATE_CORRUPT');
+    assert.equal(sh(cwd, ['write-tree']), tree);
+  });
+}
+
+test('R017 stage validates preview before retry and done replay', t => {
+  for (const point of ['after-prepare', 'after-done']) {
+    const cwd = fixture(t);
+    invoke(cwd, stage, point);
+    const tree = sh(cwd, ['write-tree']);
+    editIntent(cwd, stage, i => { i.previewChanges[0].status = 'M'; });
+    invoke(cwd, stage, '', 'STATE_CORRUPT');
+    assert.equal(sh(cwd, ['write-tree']), tree);
+  }
+});
+
+test('R017 SHA-256 stage replays both unborn and committed baselines', t => {
+  const cwd = fs.mkdtempSync(path.join(tmpdir(), 'rb-sha256-'));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  sh(cwd, ['init', '--object-format=sha256', '-q']);
+  for (const status of ['A', 'M']) {
+    writeFile(cwd, 'a.txt', status);
+    const input = req('receipt.stage', { manifest: 'a.txt' }, status);
+    const first = invoke(cwd, input);
+    assert.equal(first.replayed, false);
+    assert.match(first.data.tree, /^[a-f0-9]{64}$/);
+    assert.deepEqual(first.data.changes, [{ status, path: 'a.txt' }]);
+    assert.deepEqual(invoke(cwd, input), { ...first, replayed: true });
+    if (status === 'A') sh(cwd, ['-c', 'user.name=test', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'base']);
+  }
+});

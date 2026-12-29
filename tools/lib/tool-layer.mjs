@@ -28,6 +28,8 @@ import {
 } from './timing.mjs';
 import {
   applyStage,
+  checkStage,
+  stagedChanges,
   indexIsClean,
   parseManifest,
   planStage,
@@ -507,18 +509,27 @@ function stageExecute(root, intent) {
   return ok(stageData(intent, applied));
 }
 
+function verifyPreview(intent, changes) {
+  if (canonicalJson(changes) !== canonicalJson(intent.previewChanges)) {
+    throw new ToolError('STATE_CORRUPT', '暂存预演变更与目标树不符');
+  }
+}
+
 function stageRecover(root, intent) {
   if (resolveCommit(root, 'HEAD') !== intent.head) return { status: 'conflict', message: '基线 HEAD 已变化' };
   const currentTree = git(['write-tree'], { cwd: root }).out.trim();
   if (currentTree === intent.expectTree) {
-    return {
-      status: 'applied',
-      data: stageData(intent, { tree: intent.expectTree, changes: intent.previewChanges, blobs: stagedBlobs(root, intent.paths) }),
-    };
+    const changes = stagedChanges(root, intent.head);
+    if (!changes) return { status: 'conflict', message: '读不到索引变更' };
+    verifyPreview(intent, changes);
+    const checked = checkStage(intent.paths, changes, currentTree, intent.expectTree);
+    if (!checked.ok) return { status: 'failed', result: fail(checked.code, checked.detail, { details: checked }) };
+    return { status: 'applied', data: stageData(intent, { ...checked, blobs: stagedBlobs(root, intent.paths) }) };
   }
   if (!indexIsClean(root, intent.head)) return { status: 'conflict', message: '索引已被其他操作改动' };
   const plan = planStage(root, intent.paths, intent.head);
   if (!plan.ok || plan.tree !== intent.expectTree) return { status: 'conflict', message: '工作树与原先清单不符' };
+  verifyPreview(intent, plan.changes);
   return { status: 'retry' };
 }
 
@@ -609,6 +620,10 @@ function commitRecover(root, intent) {
 // ---------------------------------------------------------------------------
 // 写动作 D：archive.export（update-ref 条件推进；重试同内容本就是 NOOP）
 // ---------------------------------------------------------------------------
+
+function validOwner(owner) {
+  return typeof owner === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(owner);
+}
 
 function archivePrepare(root, params) {
   const sources = params.sources.map(source => {
@@ -713,22 +728,29 @@ function archiveRecover(root, intent) {
     // intent and advance its baseline so execution can append once on the new tip.
     return { status: 'retry', intent: { ...intent, oldTip: current } };
   }
-  const parents = parentsOf(root, locator.docsCommit);
-  const appliedAtBaseline = parents
-    && parents.length === (intent.oldTip ? 1 : 0)
-    && (parents[0] ?? null) === intent.oldTip;
   const result = exportArchive(root, { card: intent.card, version: intent.version, sources: intent.sources });
-  if (!result.ok || result.code !== 'NOOP') return { status: 'conflict', message: '归档与意图不一致' };
-  // Old v1 journals lack an owner. New ones identify the actual ref update,
-  // even when two writers would have produced the same Git object.
-  if (appliedAtBaseline) {
-    const log = git(['reflog', 'show', '--format=%H %gs', ARCHIVE_REF], { cwd: root });
-    if (log.code !== 0) return { status: 'conflict', message: '归档更新记录不可读' };
-    if (!intent.owner || log.out.split('\n').includes(locator.docsCommit + ' roadbook-export ' + intent.owner)) {
-      return { status: 'applied', data: archiveData({ ...result, code: 'CREATED', docsCommit: locator.docsCommit, parent: intent.oldTip }) };
-    }
+  if (!result.ok || result.code !== 'NOOP' || result.docsCommit !== current) {
+    return { status: 'conflict', message: '归档与意图不一致' };
   }
-  return { status: 'applied', data: archiveData(result) };
+  const noop = { status: 'applied', data: archiveData(result) };
+  // A target already present at prepare time cannot be this request's append.
+  if (intent.oldTip && git(['merge-base', '--is-ancestor', locator.docsCommit, intent.oldTip], { cwd: root }).code === 0) {
+    return noop;
+  }
+  const unknown = { status: 'conflict', message: '无法确认归档追加归属' };
+  if (!intent.owner) return unknown;
+  const log = git(['reflog', 'show', '--format=%H%x09%gs', ARCHIVE_REF], { cwd: root });
+  const updates = log.out.split('\n').filter(line => line.startsWith(locator.docsCommit + '\t'));
+  if (log.code !== 0 || updates.length !== 1) return unknown;
+  const message = updates[0].slice(locator.docsCommit.length + 1);
+  // Direct exportArchive uses update-ref without a message.
+  if (message === '') return noop;
+  const owner = /^roadbook-export (.+)$/.exec(message)?.[1];
+  if (!validOwner(owner)) return unknown;
+  if (owner !== intent.owner) return noop;
+  const parents = parentsOf(root, locator.docsCommit);
+  if (!parents || parents.length > 1) return unknown;
+  return { status: 'applied', data: archiveData({ ...result, code: 'CREATED', docsCommit: locator.docsCommit, parent: parents[0] ?? null }) };
 }
 
 const WRITE_HANDLERS = {
@@ -741,7 +763,7 @@ const WRITE_HANDLERS = {
 };
 
 // Re-validate durable intent before replay or recovery, even for a valid checksum.
-function validIntent({ action, intent, requestId }, params) {
+function validIntent({ action, intent, requestId, state, response }, params) {
   const oid = value => typeof value === 'string' && /^[0-9a-f]{40}$/.test(value);
   const baseline = value => value === null || oid(value);
   const same = (a, b) => canonicalJson(a) === canonicalJson(b);
@@ -749,10 +771,14 @@ function validIntent({ action, intent, requestId }, params) {
     return intent.card === params.card && intent.version === params.version && baseline(intent.oldTip)
       && Array.isArray(intent.sources) && intent.sources.length === params.sources.length
       && intent.sources.every((sha, i) => oid(sha) && (!oid(params.sources[i]) || params.sources[i] === sha))
-      && (intent.owner === undefined || /^[0-9a-f-]{36}$/.test(intent.owner));
+      && (intent.owner === undefined || validOwner(intent.owner));
   }
   if (action === 'receipt.stage') {
-    return baseline(intent.head) && oid(intent.expectTree) && typeof intent.gitText === 'string'
+    const tree = intent.expectTree;
+    return typeof tree === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(tree)
+      && (intent.head === null || (typeof intent.head === 'string' && intent.head.length === tree.length && /^[0-9a-f]+$/.test(intent.head)))
+      && (state !== 'done' || (response.tree === tree && same(response.changes, intent.previewChanges)))
+      && typeof intent.gitText === 'string'
       && same(intent.paths, parseManifest(params.manifest).paths) && Array.isArray(intent.previewChanges)
       && intent.previewChanges.every(c => typeof c?.status === 'string' && intent.paths.includes(c.path));
   }
@@ -795,6 +821,7 @@ function executeWrite(root, action, params, requestId, timeoutMs) {
     let record = readJournalRecord(root, requestId);
     let recovered = false;
     let intent;
+    let failure;
     if (record) {
       if (record.action !== action || record.fingerprint !== fingerprint) {
         throw new ToolError('IDEMPOTENCY_CONFLICT', `requestId 已用于不同请求：${requestId}`);
@@ -810,6 +837,7 @@ function executeWrite(root, action, params, requestId, timeoutMs) {
       if (decision.status === 'conflict') {
         throw new ToolError('RECOVERY_CONFLICT', decision.message ?? '恢复所需事实与意图冲突', { details: { action, requestId } });
       }
+      if (decision.status === 'failed') failure = decision.result;
       recovered = true;
       intent = decision.intent ?? record.intent;
       if (decision.intent) {
@@ -822,7 +850,7 @@ function executeWrite(root, action, params, requestId, timeoutMs) {
       saveRecord(file, record);
       crashPoint('after-prepare');
     }
-    const result = handler.execute(root, params, intent);
+    const result = failure ?? handler.execute(root, params, intent);
     if (!result.ok) {
       try { fs.unlinkSync(file); } catch { /* 已无记录 */ }
       throw new ToolError(result.code, result.message, { details: result.details });

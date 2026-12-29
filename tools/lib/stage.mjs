@@ -127,7 +127,6 @@ export function planStage(root, paths, head) {
 
 /** 暂存：写真实索引 → 读回比对 → 不齐回滚 */
 export function applyStage(root, paths, head, expectTree) {
-  const declared = new Set(paths);
   const add = git(['add', '--pathspec-from-file=-', '--pathspec-file-nul'], {
     cwd: root,
     input: pathspecInput(paths),
@@ -142,13 +141,23 @@ export function applyStage(root, paths, head, expectTree) {
     return { ok: false, code: 'STAGE_FAILED', detail: '读不到暂存后的变更清单' };
   }
   const tree = git(['write-tree'], { cwd: root }).out.trim();
+  const result = checkStage(paths, changes, tree, expectTree);
+  if (!result.ok) {
+    rollbackStage(root, paths, head);
+    return result;
+  }
+  return { ...result, blobs: stagedBlobs(root, paths) };
+}
+
+/** 正常暂存与崩溃恢复共用同一判定，只有写入方负责回滚。 */
+export function checkStage(paths, changes, tree, expectTree) {
+  const declared = new Set(paths);
   const actual = new Set(changes.map((c) => c.path));
   const extra = [...actual].filter((p) => !declared.has(p)).sort();
   const missing = [...declared].filter((p) => !actual.has(p)).sort();
   const treeChanged = expectTree && tree !== expectTree;
 
   if (extra.length > 0 || missing.length > 0 || treeChanged) {
-    rollbackStage(root, paths, head);
     return {
       ok: false,
       code: treeChanged ? 'STAGED_CHANGED' : 'STAGE_MISMATCH',
@@ -162,7 +171,7 @@ export function applyStage(root, paths, head, expectTree) {
     };
   }
 
-  return { ok: true, tree, changes, blobs: stagedBlobs(root, paths) };
+  return { ok: true, tree, changes };
 }
 
 /** 回滚：把清单内路径的索引条目还原到 HEAD（无 HEAD 时从索引移除） */
