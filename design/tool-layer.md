@@ -86,7 +86,7 @@ flowchart TD
 
 - timing.start、timing.stop、timing.log 使用 `api-` 加 requestId SHA-256 前 32 位作为记录 id。log 显式 id 优先，不同请求使用同一业务 id 时相同内容 NOOP，不同内容 ID_CONFLICT。stop 记录 closes。重试先找同 id 的完整记录，再核对开窗状态。账本保留原始前缀，追加后整本原子替换；整本替换的临时文件写在目标实际 git-dir 的 `roadbook-2g/tmp/`（不进入工作树），每次计时写持锁只清理该私有目录中 `ledger-*.tmp` 残留，不按名字删除工作树文件。git-dir 与工作树跨卷导致 rename 失败时失败关闭为 `LEDGER_WRITE_FAILED`，不写账本也不在工作树落临时文件。
 - receipt.stage 保存基线、清单、预演树和变更明细。预演、实际暂存、恢复与旧账重放均按路径排序 changes，保留状态和条目数量，忽略 diff.orderFile 的显示顺序。树与非空基线使用同一对象格式（40 或 64 位十六进制）。真实索引等于目标时，从索引读回路径、状态与 blob，按正常暂存的清单判据核验。全部或部分路径无变化均返回 STAGE_MISMATCH。仅基线干净且重新预演仍匹配时允许补做。恢复时预演明细须与实际索引或重新预演的完整变更一致，重放时须与已存结果一致，否则返回 STATE_CORRUPT。
-- receipt.commit 调用原 commitBatch。若分支前移，核对父提交、树、标题、正文和五项回执。对象已写但 ref 未更新时，仍须原分支与原索引才能重试。Git hook 拒绝仍有效。
+- receipt.commit 调用原 commitBatch。正常提交、崩溃恢复和旧账重放返回的 changes 均按路径的 UTF-16 码元升序排列，与 receipt.stage 一致，不受 Git 默认路径顺序或 diff.orderFile 影响。NOOP 仍不返回 changes。若分支前移，核对父提交、树、标题、正文和五项回执。对象已写但 ref 未更新时，仍须原分支与原索引才能重试。Git hook 拒绝仍有效。
 - archive.export 将源版本固定到完整 SHA。对账以旧归档头、增加该卡时的提交及旧工具的 manifest 同一性为据。恢复返回新增该卡时的 docsCommit。若归档头在意图创建后前移，恢复先验证从旧头到当前头的每个提交都是正常追加（单父、只新增一张卡的目录、index.json 等于各 manifest 的规范索引、既有归档文件逐字节保持，且新增卡的实际文件树、mode、文件集合、字节数与 SHA-256 都与 manifest 一致，100644 blob），再按情况对账：prepared 尚未生效且当前没有该卡时，把基线推进到当前头并持久化后重试；卡已存在时仍需核对 manifest 与意图一致。不同版本或内容、非追加改写、索引或新增卡文件树不合法均返回 RECOVERY_CONFLICT 并保留 prepared。
   - 目标在原基线已存在时返回 NOOP。基线之后新增的目标，按新增提交查本机 reflog 的唯一更新记录。新意图的 owner 是小写 UUID v4 字符串，只写入请求账和 reflog。标识相同恢复 CREATED 和实际父提交，另一合法标识或旧 CLI 直接追加的空消息记录确认对端写入，返回当前头 NOOP。
   - 空消息记录与缺少记录有别。记录过期、缺失、歧义、不可读或消息无法识别时，返回 RECOVERY_CONFLICT，保留 prepared。旧版缺 owner 的 done 仍可重放。旧版 prepared 获准补做时，先生成 owner，连同当前基线和重算的校验和原子写回 prepared，再执行导出。补做生效后再次崩溃时，按同一 owner 核对 reflog。若基线后出现同目标而旧意图无法区分归属，保留 prepared 并报冲突，不补写 owner。

@@ -556,7 +556,7 @@ function commitData(intent, result) {
     short: result.short, tree: result.tree, detail: result.message ?? null,
   };
   if (result.receipt) data.receipt = result.receipt;
-  if (result.changes) data.changes = result.changes;
+  if (result.changes) data.changes = orderedChanges(result.changes);
   return data;
 }
 
@@ -609,10 +609,9 @@ function commitRecover(root, intent) {
     if (!parents || parents.length !== (intent.baseHead ? 1 : 0) || (parents[0] ?? null) !== intent.baseHead) continue;
     return {
       status: 'applied',
-      data: {
-        code: 'OK', phase: 'commit', git: intent.gitText, commit: sha, short: shortSha(root, sha),
-        tree: intent.expectTree, receipt, changes, detail: null,
-      },
+      data: commitData(intent, {
+        code: 'OK', commit: sha, short: shortSha(root, sha), tree, receipt, changes,
+      }),
     };
   }
   return { status: 'conflict', message: 'HEAD 已前进但找不到本请求对应的回执提交' };
@@ -838,7 +837,9 @@ function executeWrite(root, action, params, requestId, timeoutMs) {
       if (!validIntent(record, params)) throw new ToolError('STATE_CORRUPT', '幂等记录的意图与请求不符');
       if (record.state === 'done') {
         const data = record.response;
-        if (action === 'receipt.stage') data.changes = orderedChanges(data.changes);
+        if (action === 'receipt.stage' || (action === 'receipt.commit' && Array.isArray(data.changes))) {
+          data.changes = orderedChanges(data.changes);
+        }
         return { data, replayed: true };
       }
       const decision = handler.recover(root, params, record.intent);

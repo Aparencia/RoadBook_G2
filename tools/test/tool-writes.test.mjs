@@ -712,6 +712,48 @@ function specsFirst(cwd) {
   sh(cwd, ['config', 'diff.orderFile', '.git/order']);
 }
 
+for (const sample of ['Unicode', 'diff.orderFile']) {
+  test('R017 M7 commit data and replay match normal execution with ' + sample, t => {
+    const files = sample === 'Unicode' ? ['\uE000.txt', '\u{1F600}.txt'] : stage.params.manifest.split('\n');
+    const env = { GIT_AUTHOR_DATE: at, GIT_COMMITTER_DATE: at };
+    function run(point) {
+      const cwd = fixture(t);
+      if (sample === 'Unicode') {
+        for (const file of files) writeFile(cwd, file);
+      } else {
+        specsFirst(cwd);
+      }
+      const staged = invoke(cwd, req('receipt.stage', { manifest: files.join('\n') })).data;
+      if (sample === 'diff.orderFile') {
+        assert.deepEqual(sh(cwd, ['diff', '--cached', '--name-only']).trim().split('\n'), files);
+      }
+      const input = commitRequest(staged.tree);
+      if (point) invoke(cwd, input, point, undefined, env);
+      const result = invoke(cwd, input, '', undefined, env);
+      const replay = invoke(cwd, input);
+      assert.equal(replay.replayed, true);
+      assert.deepEqual(replay.data, result.data);
+      return result.data;
+    }
+    const normal = run('');
+    assert.deepEqual(normal.changes, [...files].sort().map(path => ({ status: 'A', path })));
+    for (const point of ['after-effect', 'after-prepare', 'after-done']) {
+      assert.deepEqual(run(point), normal);
+    }
+  });
+}
+
+test('R017 M7 commit replay orders legacy done changes', t => {
+  const cwd = fixture(t);
+  const input = commitRequest(invoke(cwd, stage).data.tree);
+  const expected = invoke(cwd, input).data;
+  const file = requestFile(cwd, input);
+  const { checksum, ...record } = JSON.parse(fs.readFileSync(file));
+  record.response.changes.reverse();
+  fs.writeFileSync(file, sealed(record));
+  assert.deepEqual(invoke(cwd, input).data, expected);
+});
+
 for (const point of ['after-effect', 'after-prepare']) {
   test('R017 second M5 diff.orderFile ' + point, t => {
     const expected = invoke(fixture(t), stage).data;
