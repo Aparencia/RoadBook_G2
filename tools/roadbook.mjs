@@ -1,5 +1,8 @@
 #!/usr/bin/env node
 // tools/roadbook.mjs · R-012 稳定可复用工具层 v1 程序入口：describe / call
+import { spawnSync } from 'node:child_process';
+import { repoRoot } from './lib/git.mjs';
+import { acquireLedgerLock } from './lib/timing.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describeToolLayer, invokeRoadbook } from './lib/tool-layer.mjs';
@@ -21,6 +24,31 @@ function usageError(message) {
     envelope: { contractVersion: 1, ok: false, error: { code: 'INVALID_REQUEST', message } },
     exitCode: 2,
   };
+}
+
+// Keep a foreground caller alive across a hard kill of the writer. On an
+// abnormal exit, the normal bakery scan can collect a dead ticket immediately.
+// Never remove a ticket by path or wait behind another live request here.
+function runWriter(request, cwd) {
+  const child = spawnSync(process.execPath, [process.argv[1], 'call', '--input', '-', '--cwd', cwd, '--enable-writes'], {
+    input: JSON.stringify(request), encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024,
+    env: { ...process.env, ROADBOOK_WRITER_PID: String(process.pid) },
+  });
+  if (child.error) {
+    emit({ envelope: { contractVersion: 1, ok: false, error: { code: 'INTERNAL_ERROR', message: child.error.message } }, exitCode: 1 });
+    return;
+  }
+  if (!child.stdout && child.status !== 0) {
+    for (const dir of new Set([process.cwd(), cwd])) {
+      try {
+        const root = repoRoot(dir);
+        if (root) acquireLedgerLock(root, { timeoutMs: 0 }).release?.();
+      } catch { /* preserve the original failure */ }
+    }
+  }
+  process.stdout.write(child.stdout);
+  process.stderr.write(child.stderr);
+  process.exitCode = child.status ?? 1;
 }
 
 function main(argv) {
@@ -79,6 +107,10 @@ function main(argv) {
     return;
   }
   const cwd = cwdFlag ? path.resolve(cwdFlag) : process.cwd();
+  if (allowWrites && process.env.ROADBOOK_WRITER_PID !== String(process.ppid)
+      && describeToolLayer().actions.some(a => a.kind === 'write' && a.name === request?.action)) {
+    return runWriter(request, cwd);
+  }
   emit(invokeRoadbook(request, { cwd, allowWrites, callerCwd: process.cwd() }));
 }
 

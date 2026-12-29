@@ -4,7 +4,10 @@ import { spawnSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { makeRepo, sh, writeFile, scriptPath } from './helpers.mjs';
-import { lockRootFor, readLedger } from '../lib/timing.mjs';
+import { createHash } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import { invokeRoadbook } from '../lib/tool-layer.mjs';
+import { acquireLedgerLock, lockRootFor, readLedger } from '../lib/timing.mjs';
 
 const args = [scriptPath('roadbook.mjs'), 'call', '--input', '-', '--enable-writes'];
 const card = 'R-012', phase = 'build', at = '2026-12-25T10:00:00.000Z';
@@ -31,9 +34,9 @@ function archiveFixture(t) {
   return cwd;
 }
 const exportReq = (cardName, version, requestId) => req('archive.export', { card: cardName, version, sources: ['HEAD'] }, requestId);
-function invoke(cwd, input, crash = '', error) {
+function invoke(cwd, input, crash = '', error, env = {}) {
   const r = spawnSync(process.execPath, args, { cwd, input: JSON.stringify(input), encoding: 'utf8',
-    env: { ...process.env, ROADBOOK_TEST_CRASH_AT: crash } });
+    env: { ...process.env, ...env, ROADBOOK_TEST_CRASH_AT: crash } });
   assert.ifError(r.error);
   if (crash) {
     assert.notEqual(r.status, 0, crash + ' ' + r.stdout);
@@ -47,14 +50,14 @@ function invoke(cwd, input, crash = '', error) {
 }
 function simultaneous(cwd, requests) {
   return Promise.all(requests.map(input => new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, args, { cwd, windowsHide: true });
+    const child = spawn(process.execPath, Array.isArray(input) ? input : args, { cwd, windowsHide: true });
     let out = '';
     child.stdout.setEncoding('utf8').on('data', s => { out += s; });
     child.on('error', reject);
     child.on('close', () => {
       try { resolve(JSON.parse(out)); } catch (err) { reject(err); }
     });
-    child.stdin.end(JSON.stringify(input));
+    child.stdin.end(Array.isArray(input) ? undefined : JSON.stringify(input));
   })));
 }
 
@@ -365,4 +368,240 @@ test('archive recovery rejects a forged new card record whose files do not match
     .map(name => JSON.parse(fs.readFileSync(path.join(journalDir, name), 'utf8')))
     .find(entry => entry.requestId === 'forge-a12');
   assert.equal(journal.state, 'prepared');
+});
+
+const timing = scriptPath('timing.mjs');
+const flags = ['--card', card, '--phase', phase];
+function legacy(cwd, ...argv) {
+  const r = spawnSync(process.execPath, [timing, ...argv], { cwd, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  if (argv.includes('--json')) return JSON.parse(r.stdout);
+}
+
+test('timing CLI and v1 share phase windows, exec, aliases and explicit ids in both directions', t => {
+  const cwd = fixture(t);
+  const opened = invoke(cwd, start).data.record;
+  const args = ['log', ...flags, '--kind', 'agent-active', '--start', at, '--end', at, '--json', '--id'];
+  const interval = invoke(cwd, req('timing.log', { ...log, kind: 'agent-active', id: 'api' })).data.record;
+  assert.equal(interval.kind, 'agent_active');
+  const noop = legacy(cwd, ...args, 'api');
+  assert.equal(noop.code, 'NOOP');
+  assert.deepEqual(noop.record, interval);
+  assert.equal(legacy(cwd, 'stop', ...flags, '--at', at, '--json').record.closes, opened.id);
+  const old = legacy(cwd, 'start', ...flags, '--at', at, '--json');
+  const business = legacy(cwd, ...args, 'old');
+  assert.deepEqual(invoke(cwd, req('timing.log', { ...log, id: 'old' }, 'old-noop')).data,
+    { code: 'NOOP', record: business.record });
+  invoke(cwd, req('timing.log', { ...log, id: 'old', label: 'changed' }, 'old-conflict'), '', 'ID_CONFLICT');
+  legacy(cwd, 'exec', ...flags, '--label', 'check', '--', process.execPath, '-e', 'process.exit(0)');
+  assert.equal(invoke(cwd, req('timing.stop', { card, phase })).data.record.closes, old.record.id);
+  const report = legacy(cwd, 'report', '--card', card, '--json');
+  assert.deepEqual(invoke(cwd, req('timing.report', { card })).data, report);
+  const rows = readLedger(cwd).records;
+  assert.equal(rows.length, 7);
+  assert.ok(rows.some(r => r.source === 'timing:exec' && r.exitCode === 0));
+});
+
+test('live holder times out without losing ownership, dead holder is reclaimed by v1', t => {
+  const cwd = fixture(t);
+  const lock = acquireLedgerLock(cwd);
+  assert.ok(lock.ok);
+  try {
+    const file = path.join(lock.lockRoot, 'ticket.' + lock.token);
+    const before = fs.readFileSync(file);
+    const result = invokeRoadbook(start, { cwd, allowWrites: true, lockTimeoutMs: 80 });
+    assert.equal(result.exitCode, 1);
+    assert.equal(result.envelope.error.code, 'IDEMPOTENCY_IN_PROGRESS');
+    assert.deepEqual(fs.readFileSync(file), before);
+    assert.deepEqual(fs.readdirSync(lock.lockRoot), [path.basename(file)]);
+    assert.equal(fs.existsSync(path.join(cwd, '.git/roadbook-2g')), false);
+    assert.equal(readLedger(cwd).raw, '');
+  } finally { lock.release(); }
+  const helper = "import { acquireLedgerLock } from " + JSON.stringify(new URL('../lib/timing.mjs', import.meta.url).href)
+    + "; if (!acquireLedgerLock(process.cwd()).ok) process.exit(1)";
+  const dead = spawnSync(process.execPath, ['--input-type=module', '-e', helper], { cwd });
+  assert.equal(dead.status, 0);
+  assert.equal(fs.readdirSync(lockRootFor(cwd)).length, 1);
+  assert.equal(invoke(cwd, start).replayed, false);
+  assert.equal(readLedger(cwd).records.length, 1);
+  assert.equal(fs.existsSync(lockRootFor(cwd)), false);
+});
+
+test('simultaneous parameter conflict and competing legacy start have one winner each', async t => {
+  const cwd = fixture(t);
+  const pair = [req('timing.log', log, 'race'), req('timing.log', { ...log, label: 'other' }, 'race')];
+  const results = await simultaneous(cwd, pair);
+  assert.equal(results.filter(r => r.ok).length, 1);
+  assert.equal(results.find(r => !r.ok).error.code, 'IDEMPOTENCY_CONFLICT');
+  const winner = results.findIndex(r => r.ok);
+  assert.deepEqual(readLedger(cwd).records, [results[winner].data.record]);
+  assert.deepEqual(invoke(cwd, pair[winner]), { ...results[winner], replayed: true });
+  const lock = acquireLedgerLock(cwd);
+  assert.ok(lock.ok);
+  const both = simultaneous(cwd, [start, [timing, 'start', ...flags, '--at', at, '--json']]);
+  try {
+    // Force overlap by waiting for both contenders to queue behind us.
+    const deadline = Date.now() + 15000;
+    while (fs.readdirSync(lock.lockRoot).filter(name => name.startsWith('ticket.')).length < 3) {
+      assert.ok(Date.now() < deadline, 'both writers must use the same queue');
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+  } finally { lock.release(); }
+  const replies = await both;
+  assert.equal(replies.filter(r => r.ok).length, 1);
+  const failed = replies.find(r => !r.ok);
+  assert.equal(failed.error?.code ?? failed.code, 'PHASE_ALREADY_OPEN');
+  assert.equal(readLedger(cwd).records.length, 2);
+  assert.equal(fs.existsSync(lockRootFor(cwd)), false);
+});
+
+const digest = text => createHash('sha256').update(text).digest('hex');
+const requestFile = (cwd, input) => path.join(cwd, '.git/roadbook-2g/requests', digest(input.requestId) + '.json');
+function sealed(payload) {
+  return JSON.stringify({ ...payload, checksum: digest(JSON.stringify(payload)) });
+}
+
+test('invalid journal JSON, missing fields, moved repository and resealed invalid intent fail closed', t => {
+  const cwd = fixture(t);
+  invoke(cwd, start);
+  const file = requestFile(cwd, start);
+  const { checksum, ...payload } = JSON.parse(fs.readFileSync(file));
+  const before = readLedger(cwd).raw;
+  for (const text of ['{', ...['response', 'repository', 'requestId', 'action', 'fingerprint'].map(key =>
+    sealed({ ...payload, [key]: undefined })), sealed({ ...payload, intent: {} })]) {
+    fs.writeFileSync(file, text);
+    invoke(cwd, start, '', 'STATE_CORRUPT');
+    assert.equal(fs.readFileSync(file, 'utf8'), text);
+    assert.equal(readLedger(cwd).raw, before);
+  }
+  fs.writeFileSync(file, sealed(payload));
+  const moved = fixture(t);
+  writeFile(moved, 'docs/timing/ledger.jsonl', before);
+  writeFile(moved, path.relative(cwd, file), sealed(payload));
+  invoke(moved, start, '', 'STATE_CORRUPT');
+  assert.equal(readLedger(moved).raw, before);
+  const input = req('timing.log', log);
+  invoke(cwd, input, 'after-prepare');
+  const prepared = requestFile(cwd, input);
+  const { checksum: ignored, ...record } = JSON.parse(fs.readFileSync(prepared));
+  record.intent.record.kind = 'bogus';
+  fs.writeFileSync(prepared, sealed(record));
+  invoke(cwd, input, '', 'STATE_CORRUPT');
+  assert.equal(readLedger(cwd).raw, before);
+});
+
+function commitRequest(expectTree, batch = 'R-012.1') {
+  return req('receipt.commit', { expectTree, card, batch, type: 'test', scope: 'api', gate: 'fixture=1', summary: 'fixture' }, batch);
+}
+
+test('rejected commit clears prepared and retries the same request after hook removal', t => {
+  const cwd = fixture(t);
+  const input = commitRequest(invoke(cwd, stage).data.tree);
+  const hook = '.git/hooks/pre-commit';
+  writeFile(cwd, hook, '#!/bin/sh\nexit 1\n');
+  fs.chmodSync(path.join(cwd, hook), 0o755);
+  invoke(cwd, input, '', 'COMMIT_REJECTED');
+  assert.equal(fs.existsSync(requestFile(cwd, input)), false);
+  assert.equal(sh(cwd, ['write-tree']).trim(), input.params.expectTree);
+  assert.equal(sh(cwd, ['rev-list', '--all']).trim(), '');
+  fs.unlinkSync(path.join(cwd, hook));
+  assert.equal(invoke(cwd, input).replayed, false);
+  assert.equal(invoke(cwd, input).replayed, true);
+  assert.equal(sh(cwd, ['rev-list', '--count', 'HEAD']).trim(), '1');
+});
+
+test('stage recognizes a matching peer index, commit distinguishes descendants from competing commits', t => {
+  const cwd = fixture(t);
+  invoke(cwd, stage, 'after-prepare');
+  const peer = invoke(cwd, { ...stage, requestId: 'peer' });
+  assert.deepEqual(invoke(cwd, stage).data, peer.data);
+  const input = commitRequest(peer.data.tree);
+  invoke(cwd, input, 'after-effect');
+  const first = sh(cwd, ['rev-parse', 'HEAD']).trim();
+  const next = invoke(cwd, req('receipt.stage', { manifest: 'unrelated.txt' }, 'next'));
+  const second = invoke(cwd, commitRequest(next.data.tree, 'R-012.2'));
+  assert.equal(invoke(cwd, input).data.commit, first);
+  assert.equal(sh(cwd, ['rev-parse', 'HEAD']).trim(), second.data.commit);
+  const other = fixture(t);
+  invoke(other, stage);
+  invoke(other, input, 'after-prepare');
+  const competitor = invoke(other, commitRequest(peer.data.tree, 'R-012.3'));
+  invoke(other, input, '', 'RECOVERY_CONFLICT');
+  assert.equal(sh(other, ['rev-parse', 'HEAD']).trim(), competitor.data.commit);
+});
+
+test('peer export of identical card is NOOP, divergent content remains a conflict', t => {
+  const input = exportReq(card, 'v0.12.0', 'original');
+  for (const changed of [false, true]) {
+    const cwd = archiveFixture(t);
+    invoke(cwd, input, 'after-prepare');
+    if (changed) {
+      writeFile(cwd, 'docs/specs/R-012.md', 'changed\n');
+      sh(cwd, ['commit', '-qam', 'different source']);
+    }
+    const peer = invoke(cwd, { ...input, requestId: 'peer' });
+    assert.equal(peer.data.code, 'CREATED');
+    if (changed) invoke(cwd, input, '', 'RECOVERY_CONFLICT');
+    else {
+      const result = invoke(cwd, input);
+      assert.equal(result.replayed, true);
+      assert.deepEqual(result.data, { ...peer.data, code: 'NOOP', parent: null });
+      assert.deepEqual(invoke(cwd, input), result);
+    }
+    assert.equal(sh(cwd, ['rev-list', 'docs-archive']).trim(), peer.data.docsCommit);
+  }
+});
+
+test('all six writes: immediate crash hygiene, peer before retry and full normal data parity', t => {
+  const seed = fixture(t);
+  writeFile(seed, 'docs/timing/ledger.jsonl', '');
+  sh(seed, ['add', '-A']);
+  sh(seed, ['commit', '-qm', 'tracked baseline']);
+  const temp = fs.mkdtempSync(path.join(tmpdir(), 'rb-isolated-'));
+  t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+  const env = { GIT_AUTHOR_DATE: at, GIT_COMMITTER_DATE: at, TMP: temp, TEMP: temp, TMPDIR: temp };
+  function exercise(point) {
+    const cwd = fixture(t);
+    fs.cpSync(seed, cwd, { recursive: true });
+    writeFile(cwd, 'docs/specs/R-012.md', 'final spec\n');
+    writeFile(cwd, 'docs/reviews/R-012.md', 'final review\n');
+    const data = [];
+    let peers = 0;
+    function once(input) {
+      const call = (request, crash) => invoke(cwd, request, crash, undefined, env);
+      const crash = point === 'special'
+        ? (input.action.startsWith('timing.') ? 'timing-before-ledger-rename'
+          : input.action === 'receipt.commit' ? 'commit-before-ref' : '')
+        : point;
+      if (crash) {
+        const hook = '.git/hooks/reference-transaction';
+        if (crash === 'commit-before-ref') {
+          writeFile(cwd, hook, '#!/bin/sh\nif test "$1" = prepared; then exit 1; fi\nexit 0\n');
+          fs.chmodSync(path.join(cwd, hook), 0o755);
+        }
+        call(input, crash);
+        assert.deepEqual(fs.readdirSync(temp), [], input.action + ' ' + point);
+        assert.deepEqual(fs.readdirSync(path.join(cwd, 'docs/timing')), ['ledger.jsonl']);
+        assert.doesNotMatch(sh(cwd, ['status', '--porcelain', '--untracked-files=all']), /^\?\?/m);
+        if (crash === 'commit-before-ref') fs.unlinkSync(path.join(cwd, hook));
+        peers++;
+        const peer = call(req('timing.log', log, 'peer-' + input.action));
+        assert.equal(peer.replayed, false);
+      }
+      const result = call(input);
+      assert.equal(result.replayed, Boolean(crash));
+      assert.deepEqual(call(input), { ...result, replayed: true });
+      data.push(result.data);
+      return result.data;
+    }
+    once(commitRequest(once(stage).tree));
+    once(exportReq(card, 'v0.12.0', 'archive'));
+    once(start);
+    once(req('timing.stop', start.params));
+    once(req('timing.log', log));
+    assert.equal(readLedger(cwd).records.length, 3 + peers);
+    return data;
+  }
+  const normal = exercise('');
+  for (const point of ['after-prepare', 'after-effect', 'after-done', 'special']) assert.deepEqual(exercise(point), normal, point);
 });

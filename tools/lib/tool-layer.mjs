@@ -244,14 +244,13 @@ function journalDir(root) {
 
 // Serialize target selection in the caller's git-dir, before touching the
 // selected repository. Release before acquiring the destination lock.
-function bindTarget(caller, root, requestId) {
+function bindTarget(caller, root, requestId, timeoutMs) {
   const directory = path.join(journalDir(caller), '..', 'bindings');
   const key = sha256(requestId);
   const file = path.join(directory, key);
   const target = sha256(journalDir(root));
-  fs.mkdirSync(directory, { recursive: true });
   if (!fs.existsSync(file)) {
-    const lock = acquireLedgerLock(caller);
+    const lock = acquireLedgerLock(caller, { timeoutMs });
     if (!lock.ok) throw new ToolError(lock.code === 'LEDGER_LOCKED' ? 'IDEMPOTENCY_IN_PROGRESS' : 'STATE_LOCK_FAILED', lock.message);
     try {
       if (!fs.existsSync(file)) writeJsonAtomic(file, { key, target });
@@ -617,26 +616,21 @@ function archivePrepare(root, params) {
     if (!sha) throw new ToolError('ARCHIVE_SOURCE_UNRESOLVED', '源提交不可解析：' + source);
     return sha;
   });
-  return { card: params.card, version: params.version, sources, oldTip: resolveCommit(root, ARCHIVE_REF) ?? null };
+  return { card: params.card, version: params.version, sources, owner: crypto.randomUUID(), oldTip: resolveCommit(root, ARCHIVE_REF) ?? null };
 }
 
-function archiveData(result, intent) {
-  let code = result.code;
-  let parent = result.parent ?? null;
-  if (code === 'NOOP' && result.docsCommit !== intent.oldTip) {
-    code = 'CREATED';
-    parent = intent.oldTip;
-  }
+function archiveData(result) {
   return {
-    code, card: result.card, version: result.version, docsCommit: result.docsCommit,
-    branch: result.branch ?? ARCHIVE_BRANCH, parent, manifest: result.manifest,
+    code: result.code, card: result.card, version: result.version, docsCommit: result.docsCommit,
+    branch: result.branch ?? ARCHIVE_BRANCH, parent: result.parent ?? null, manifest: result.manifest,
   };
 }
 
 function archiveExecute(root, intent) {
-  const result = exportArchive(root, { card: intent.card, version: intent.version, sources: intent.sources });
+  const result = exportArchive(root, { card: intent.card, version: intent.version, sources: intent.sources },
+    intent.owner && 'roadbook-export ' + intent.owner);
   if (!result.ok) return fail(result.code ?? 'ARCHIVE_FAILED', result.message ?? '归档操作失败', { details: result });
-  return ok(archiveData(result, intent));
+  return ok(archiveData(result));
 }
 
 function archiveTreeFiles(root, rev) {
@@ -725,12 +719,16 @@ function archiveRecover(root, intent) {
     && (parents[0] ?? null) === intent.oldTip;
   const result = exportArchive(root, { card: intent.card, version: intent.version, sources: intent.sources });
   if (!result.ok || result.code !== 'NOOP') return { status: 'conflict', message: '归档与意图不一致' };
+  // Old v1 journals lack an owner. New ones identify the actual ref update,
+  // even when two writers would have produced the same Git object.
   if (appliedAtBaseline) {
-    return { status: 'applied', data: archiveData({ ...result, docsCommit: locator.docsCommit }, intent) };
+    const log = git(['reflog', 'show', '--format=%H %gs', ARCHIVE_REF], { cwd: root });
+    if (log.code !== 0) return { status: 'conflict', message: '归档更新记录不可读' };
+    if (!intent.owner || log.out.split('\n').includes(locator.docsCommit + ' roadbook-export ' + intent.owner)) {
+      return { status: 'applied', data: archiveData({ ...result, code: 'CREATED', docsCommit: locator.docsCommit, parent: intent.oldTip }) };
+    }
   }
-  // The card existed before this intent took effect. Report the same NOOP a fresh
-  // request at the current tip would return instead of inventing a CREATED effect.
-  return { status: 'applied', data: archiveData({ ...result, docsCommit: current }, { ...intent, oldTip: current }) };
+  return { status: 'applied', data: archiveData(result) };
 }
 
 const WRITE_HANDLERS = {
@@ -742,10 +740,49 @@ const WRITE_HANDLERS = {
   'archive.export': { prepare: archivePrepare, execute: (root, _params, intent) => archiveExecute(root, intent), recover: (root, _params, intent) => archiveRecover(root, intent) },
 };
 
-function executeWrite(root, action, params, requestId) {
+// Re-validate durable intent before replay or recovery, even for a valid checksum.
+function validIntent({ action, intent, requestId }, params) {
+  const oid = value => typeof value === 'string' && /^[0-9a-f]{40}$/.test(value);
+  const baseline = value => value === null || oid(value);
+  const same = (a, b) => canonicalJson(a) === canonicalJson(b);
+  if (action === 'archive.export') {
+    return intent.card === params.card && intent.version === params.version && baseline(intent.oldTip)
+      && Array.isArray(intent.sources) && intent.sources.length === params.sources.length
+      && intent.sources.every((sha, i) => oid(sha) && (!oid(params.sources[i]) || params.sources[i] === sha))
+      && (intent.owner === undefined || /^[0-9a-f-]{36}$/.test(intent.owner));
+  }
+  if (action === 'receipt.stage') {
+    return baseline(intent.head) && oid(intent.expectTree) && typeof intent.gitText === 'string'
+      && same(intent.paths, parseManifest(params.manifest).paths) && Array.isArray(intent.previewChanges)
+      && intent.previewChanges.every(c => typeof c?.status === 'string' && intent.paths.includes(c.path));
+  }
+  if (action === 'receipt.commit') {
+    const { expectTree, ...fields } = params;
+    return intent.expectTree === expectTree && baseline(intent.baseHead) && typeof intent.branch === 'string'
+      && typeof intent.gitText === 'string' && same(intent.fields, { body: '', ...fields });
+  }
+  const r = intent.record;
+  if (!r || r.card !== params.card || r.phase !== params.phase || r.id !== (params.id ?? stableId(requestId))
+      || intent.tempKey !== sha256(requestId).slice(0, 24)) return false;
+  if (action === 'timing.log') {
+    const expected = { type: 'interval', id: r.id, card: params.card, phase: params.phase,
+      kind: normalizeKind(params.kind), start: normalizeTimestamp(params.start).iso,
+      end: normalizeTimestamp(params.end).iso, source: params.source ?? 'cli' };
+    if (params.label !== undefined) expected.label = params.label;
+    return typeof intent.preexisting === 'boolean' && same(r, expected);
+  }
+  const at = normalizeTimestamp(params.at ?? r.at);
+  if (!at.ok || r.at !== at.iso) return false;
+  const expected = { id: r.id, card: params.card, phase: params.phase, at: at.iso };
+  if (action === 'timing.start') return same(r, { ...expected, type: 'phase_start' });
+  return typeof r.closes === 'string' && ID_RE.test(r.closes)
+    && same(r, { ...expected, type: 'phase_end', closes: r.closes });
+}
+
+function executeWrite(root, action, params, requestId, timeoutMs) {
   const handler = WRITE_HANDLERS[action];
   if (!handler) throw new ToolError('UNKNOWN_ACTION', `动作没有写处理器：${action}`, { exitCode: 2 });
-  const lock = acquireLedgerLock(root);
+  const lock = acquireLedgerLock(root, { timeoutMs });
   if (!lock.ok) {
     if (lock.code === 'LEDGER_LOCKED') throw new ToolError('IDEMPOTENCY_IN_PROGRESS', '同一仓库已有写事务在进行，等待超时', { details: { cause: lock.code } });
     throw new ToolError('STATE_LOCK_FAILED', lock.message ?? '无法取得写事务锁');
@@ -762,6 +799,7 @@ function executeWrite(root, action, params, requestId) {
       if (record.action !== action || record.fingerprint !== fingerprint) {
         throw new ToolError('IDEMPOTENCY_CONFLICT', `requestId 已用于不同请求：${requestId}`);
       }
+      if (!validIntent(record, params)) throw new ToolError('STATE_CORRUPT', '幂等记录的意图与请求不符');
       if (record.state === 'done') return { data: record.response, replayed: true };
       const decision = handler.recover(root, params, record.intent);
       if (decision.status === 'applied') {
@@ -843,8 +881,8 @@ export function invokeRoadbook(request, options = {}) {
       return { envelope: { contractVersion: 1, ok: true, action: action.name, requestId: request.requestId ?? null, replayed: false, data: checked(result.data) }, exitCode: 0 };
     }
     const caller = options.callerCwd ? repoRoot(options.callerCwd) : null;
-    bindTarget(caller ?? root, root, requestId);
-    const wrote = executeWrite(root, action.name, params, requestId);
+    bindTarget(caller ?? root, root, requestId, options.lockTimeoutMs);
+    const wrote = executeWrite(root, action.name, params, requestId, options.lockTimeoutMs);
     return {
       envelope: { contractVersion: 1, ok: true, action: action.name, requestId: request.requestId, replayed: wrote.replayed, data: checked(wrote.data) },
       exitCode: 0,

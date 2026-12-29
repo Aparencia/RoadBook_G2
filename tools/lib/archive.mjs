@@ -438,7 +438,7 @@ function tagOwnerCard(root, version) {
  * 从已提交的源快照生成一条不可变归档，并前移 docs-archive。
  * 可重复 --source；同一归档路径出现不同内容即冲突。写失败不更新 ref。
  */
-export function exportArchive(root, { card, version, sources = [] } = {}) {
+export function exportArchive(root, { card, version, sources = [] } = {}, reflogMessage) {
   if (!CARD_RE.test(String(card ?? ''))) return fail('CARD_INVALID', `需求号应形如 R-001：${card}`);
   if (!VERSION_RE.test(String(version ?? ''))) return fail('VERSION_INVALID', `版本号应形如 v0.10.0：${version}`);
   if (!Array.isArray(sources) || sources.length === 0) return fail('SOURCE_REQUIRED', '至少给一个 --source 提交');
@@ -559,7 +559,8 @@ export function exportArchive(root, { card, version, sources = [] } = {}) {
     if (commit.code !== 0) return fail('ARCHIVE_COMMIT_FAILED', commit.err.trim() || 'commit-tree 失败');
     const docsCommit = commit.out.trim();
     const expectedOld = oldTip ?? '0'.repeat(40);
-    const updated = git(['update-ref', ARCHIVE_REF, docsCommit, expectedOld], { cwd: root });
+    const logArgs = reflogMessage ? ['--create-reflog', '-m', reflogMessage] : [];
+    const updated = git(['update-ref', ...logArgs, ARCHIVE_REF, docsCommit, expectedOld], { cwd: root });
     if (updated.code !== 0) {
       return fail('ARCHIVE_REF_UPDATE_FAILED', updated.err.trim() || `${ARCHIVE_REF} 更新失败（可能被并发改动）`);
     }
