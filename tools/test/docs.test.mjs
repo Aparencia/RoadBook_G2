@@ -197,3 +197,18 @@ test('R018fix S3 识别有无外框的表格，跳过代码与表外示例', asy
   assert.equal(stats.oldestDays, 31);
   assert.equal(ideaStats('2026-03-01 | 兼容 | idea', Date.parse('2026-03-31')).stale.length, 1);
 });
+
+test('R018R2 S1 表内缺列跳过本行，保留后续原始行号和表尾边界', async () => {
+  const { ideaStats } = await import('../docs.mjs');
+  const header = ['日期 | 想法 | 状态', '--- | --- | ---'];
+  const valid = '2026-03-01 | 到期 | idea';
+  const rows = [
+    ...header, valid, '|bad|row|', valid, '|尾|', '', valid,
+    ...header, '|缺列|', valid, '正文', valid,
+    ...header, 'bad | row', valid, '~~~', valid, '~~~', valid,
+    ...header, valid, '    ' + valid, valid, '~~~', valid,
+  ];
+  const result = ideaStats(rows.join('\n'), Date.parse('2026-03-31'));
+  assert.deepEqual(result.stale.map(item => item.line), [3, 5, 12, 18, 25]);
+  assert.equal(result.oldestDays, 30);
+});

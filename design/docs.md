@@ -155,7 +155,7 @@ process:  12 unintegrated, oldest 18d
 ideas: 2 stale, oldest 31d
 ```
 
-按工作树 IDEAS.md 表格的日期、想法、状态三列读取。跳过反引号和波浪号围栏、缩进代码。存在表头和分隔行时只读分隔行后的连续表格，无表头时兼容至少三列的行片段。外框竖线可省略，摘要中的转义竖线按原文保留。只提示人评估 kill/promote，退出码不随到期数量改变。`ideas.stale` 按原行顺序给出 line（从 1 起）、date、ageDays、summary 和 status。只计状态为 `idea` 且 UTC 日历日差至少 30 天的行，忽略无效日期。文件缺失或没有到期项时数组为空，`ideas.oldestDays` 为 null，文本显示 `ideas: 0 stale, oldest -`。
+按工作树 IDEAS.md 表格的日期、想法、状态三列读取。跳过反引号和波浪号围栏、缩进代码。存在表头和分隔行时只读分隔行后的连续表格，无表头时兼容至少三列的行片段。表内含未转义竖线但不足三列的行只跳过本行，后续条目保留原文件行号。空行、无分隔竖线的正文和代码块结束当前表格。外框竖线可省略，摘要中的转义竖线按原文保留。只提示人评估 kill/promote，退出码不随到期数量改变。`ideas.stale` 按原行顺序给出 line（从 1 起）、date、ageDays、summary 和 status。只计状态为 `idea` 且 UTC 日历日差至少 30 天的行，忽略无效日期。文件缺失或没有到期项时数组为空，`ideas.oldestDays` 为 null，文本显示 `ideas: 0 stale, oldest -`。
 
 ## 11. 落地顺序
 

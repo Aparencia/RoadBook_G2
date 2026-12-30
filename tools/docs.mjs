@@ -166,16 +166,18 @@ function ideaRows(text) {
       return null;
     }
     if (/^(?: {4}| *\t)/.test(row)) return null;
-    const cells = row.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map(s => s.trim());
-    return cells.length >= 3 ? cells : null;
+    // null 表示表格中断。含未转义竖线的短行保留到下一步，避免截断后续记录。
+    if (!/(?<!\\)\|/.test(row)) return null;
+    return row.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map(s => s.trim());
   });
-  const divider = cells => cells && cells.every(cell => /^:?-+:?$/.test(cell));
+  const divider = cells => cells?.length >= 3 && cells.every(cell => /^:?-+:?$/.test(cell));
   // 无表头的行片段仍可单独使用。有表头时只读分隔线后的连续表格。
-  const hasHeader = rows.some((cells, i) => divider(cells) && rows[i - 1]);
+  const hasHeader = rows.some((cells, i) => divider(cells) && rows[i - 1]?.length >= 3);
   let inTable = false;
   return rows.map((cells, i) => {
+    if (cells && cells.length < 3) return null;
     if (!cells || divider(cells)) {
-      inTable = !!(cells && rows[i - 1]);
+      inTable = !!cells && rows[i - 1]?.length >= 3;
       return null;
     }
     return inTable || !hasHeader ? cells : null;
