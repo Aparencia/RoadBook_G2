@@ -75,3 +75,20 @@ test('S3 DSH lifecycle and nested reason',()=>{
   for(const bad of [log({kind:'completed',parents:[1,2]}),{...good,events:good.events.slice(0,-1)}])
     assert.throws(()=>dshLog(bad),{code:'UNSUPPORTED_CONTENT'});
 });
+
+
+test('R2-M4 reject nested scalars across responses, events and resumed items',()=>{
+  for(const phase of [{attachment:'x'},[],42,'unknown']) {
+    const bad=structuredClone(records);
+    bad[2].payload.phase=phase;
+    assert.throws(()=>parse(bad),{code:'UNSUPPORTED_CONTENT'});
+    const echo={type:'event_msg',payload:{type:'agent_message',message:messages[1][1],phase}};
+    assert.throws(()=>parse([records[0],records[2],echo]),{code:'UNSUPPORTED_CONTENT'});
+    const item={type:'agentMessage',text:'x',phase};
+    assert.throws(()=>resumed({id,cwd,turns:[{items:[item]}]},source),{code:'UNSUPPORTED_CONTENT'});
+  }
+  for(const key of ['id','startedAtMs','completedAtMs']) {
+    const item={type:'agentMessage',text:'x',[key]:{tool:'x'}};
+    assert.throws(()=>resumed({id,cwd,turns:[{items:[item]}]},source),{code:'UNSUPPORTED_CONTENT'});
+  }
+});

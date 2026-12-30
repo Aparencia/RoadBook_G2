@@ -268,6 +268,16 @@ test('R2-S1 CLI JSON preserves primary and committed cleanup states',async t=>{
   const src=path.join(root,'src');
   fs.mkdirSync(src);
   fs.writeFileSync(path.join(src,'input'),'x');
+  const homes={HOME:root,USERPROFILE:root,DSH_HOME:path.join(root,'dsh'),CODEX_HOME:path.join(root,'cx')};
+  const previous=Object.keys(homes).map(key=>[key,process.env[key]]);
+  Object.assign(process.env,homes);
+  t.mock.method(os,'homedir',()=>root);
+  t.after(()=>{
+    for(const [key,value] of previous) {
+      if(value===undefined) delete process.env[key];
+      else process.env[key]=value;
+    }
+  });
   const args=['apply','--json','--direction',options.direction,'--source-profile',src,
     '--target-profile',target,'--session','input','--allow-version'];
   const host={inspect:()=>options.versions,workspace:()=>options.workspace,decode:()=>options.source,

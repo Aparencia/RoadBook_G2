@@ -31,9 +31,22 @@ export function verify(expected, actual) {
   check(expected.cwd === actual.cwd, 'CWD_MISMATCH');
   check(isDeepStrictEqual(expected.messages, actual.messages), 'VERIFY_FAILED');
 }
+const strings = new Set(('id clientId clientTurnId rootTurnId role kind model provider title text source ' +
+  'type message turn_id thread_id session_id timestamp originator cli_version model_provider history_mode ' +
+  'multi_agent_version cwd window_id commit_hash branch repository_url collaboration_mode_kind last_agent_message ' +
+  'model_provider_id approval_policy approvals_reviewer requested_approvals_reviewer').split(' '));
+const integers = new Set(('time seq createdAt delegationDepth turn step startedAtMs completedAtMs startedAt ' +
+  'completedAt durationMs started_at completed_at model_context_window').split(' '));
 function keys(obj, names) {
   check(obj && typeof obj === 'object' && !Array.isArray(obj) &&
     Object.keys(obj).every(k => names.split(' ').includes(k)));
+  for (const [k,value] of Object.entries(obj)) {
+    if (value == null) continue;
+    if (k === 'phase') check(['commentary','final_answer'].includes(value));
+    if (integers.has(k)) check(Number.isSafeInteger(value));
+    if (strings.has(k) && !['source','message'].includes(k)) check(typeof value === 'string');
+    if (['isSeeded','account_scoped'].includes(k)) check(typeof value === 'boolean');
+  }
 }
 function text(blocks, kind) {
   check(Array.isArray(blocks) && blocks.length);
@@ -86,7 +99,7 @@ export function dshLog(log) {
         const msg = d.message ?? d;
         keys(msg, 'role content id source');
         check(e.type === msg.role + '/message');
-        if (msg.source) keys(msg.source, 'kind model provider');
+        if ('source' in msg) keys(msg.source, 'kind model provider');
         messages.push([msg.role, text(msg.content, 'text')]);
         break;
       }
@@ -108,7 +121,7 @@ export function codexLog(raw) {
   if (meta.base_instructions != null) {
     keys(meta.base_instructions,'text provenance');
     check(typeof meta.base_instructions.text === 'string');
-    if (meta.base_instructions.provenance) keys(meta.base_instructions.provenance,'type model');
+    if (meta.base_instructions.provenance != null) keys(meta.base_instructions.provenance,'type model');
   }
   if (meta.context_window != null) keys(meta.context_window,'window_id');
   if (meta.git != null) keys(meta.git,'commit_hash branch repository_url');
@@ -132,7 +145,7 @@ export function codexLog(raw) {
         keys(p, 'type message phase memory_citation local_images images local_audio text_elements');
         for (const k of ['images','local_images','local_audio','text_elements'])
           check(!(k in p) || (Array.isArray(p[k]) && !p[k].length));
-        check(!p.memory_citation);
+        check(p.memory_citation == null && typeof p.message === 'string');
         echoes.push([p.type === 'user_message' ? 'user' : 'assistant', p.message]);
         break;
       case 'task_started':
@@ -150,7 +163,7 @@ export function codexLog(raw) {
         break;
       case 'token_count':
         keys(p, 'type info rate_limits');
-        if (p.info) {
+        if (p.info != null) {
           keys(p.info,'total_token_usage last_token_usage model_context_window');
           for (const usage of [p.info.total_token_usage,p.info.last_token_usage]) {
             keys(usage,'input_tokens cached_input_tokens cache_write_input_tokens output_tokens reasoning_output_tokens total_tokens');
@@ -179,7 +192,7 @@ export function resumed(thread, expected) {
   for (const turn of thread.turns) {
     keys(turn,'id clientTurnId rootTurnId items itemsView status error startedAt completedAt durationMs');
     check(Array.isArray(turn.items) && (!('status' in turn) || turn.status === 'completed') &&
-      turn.error == null && turn.rootTurnId == null && (!turn.itemsView || turn.itemsView === 'full'));
+      turn.error == null && turn.rootTurnId == null && (turn.itemsView == null || turn.itemsView === 'full'));
     for (const item of turn.items) {
       const common = 'type id startedAtMs completedAtMs ';
       keys(item,common + (item.type === 'userMessage' ? 'clientId content' :

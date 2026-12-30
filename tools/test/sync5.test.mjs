@@ -10,6 +10,21 @@ import { server, decode } from '../lib/sync/native.mjs';
 import { archive } from '../lib/sync/archive.mjs';
 import { verify } from '../lib/sync/model.mjs';
 
+test.beforeEach(t=>{
+  const home=fs.mkdtempSync(path.join(os.tmpdir(),'r2-home-'));
+  const values={HOME:home,USERPROFILE:home,DSH_HOME:path.join(home,'dsh'),CODEX_HOME:path.join(home,'cx')};
+  const previous=Object.keys(values).map(key=>[key,process.env[key]]);
+  Object.assign(process.env,values);
+  t.mock.method(os,'homedir',()=>home);
+  t.after(()=>{
+    for(const [key,value] of previous) {
+      if(value===undefined) delete process.env[key];
+      else process.env[key]=value;
+    }
+    fs.rmSync(home,{recursive:true,force:true});
+  });
+});
+
 test('Sync CLI · JSON missing dependency without host startup', () => {
   const r = spawnSync(process.execPath,['tools/sync.mjs','doctor','--json','--dsh','missing.exe','--codex','missing.exe']);
   assert.equal(r.status,1);
@@ -169,6 +184,51 @@ test('S4 actual adapter with early completed, rewritten cold home, helper failur
   assert.equal(result.restored.id,targetId);
   assert.equal(decode({direction:'codex-to-dsh'},result.bytes).id,targetId);
   assert.throws(()=>decode({dsh:process.execPath},Buffer.from('bad')),{code:'FORMAT_CHANGED'});
+  for (const omitted of ['first','cold']) {
+    const dir=path.join(root,omitted+'-case');
+    fs.mkdirSync(path.join(dir,'cold'),{recursive:true});
+    for (const phase of ['first','cold']) {
+      const dest=phase==='first'?dir:path.join(dir,'cold');
+      fs.writeFileSync(path.join(dest,'app-server'),phase===omitted ?
+        script.replace('data:[load()[0].payload]',"data:[{id:'different'}]") : script);
+    }
+    await assert.rejects(toCodex({codex:process.execPath},source,{target:dir,targetId,
+      file:path.join(dir,'sessions','rollout-'+targetId+'.jsonl'),time:new Date().toISOString()},dir),
+      {code:'NOT_LISTED'});
+  }
   fs.writeFileSync(path.join(root,'app-server'),'process.exit(3)');
   await assert.rejects(server(process.execPath,root,assert.fail),{code:'HOST_DISCONNECTED'});
+});
+
+
+test('R2-M3 active and candidate junctions, parent and child aliases',async t=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'rb019-'));
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  const src=path.join(root,'src'), dst=path.join(root,'dst'), child=path.join(dst,'child');
+  fs.mkdirSync(src); fs.mkdirSync(child,{recursive:true});
+  const run=target=>execute(['doctor','--source-profile',src,'--target-profile',target,'--allow-version'],{inspect:()=>known});
+  for (const physical of [dst,child,root]) {
+    const alias=path.join(root,randomUUID());
+    fs.symlinkSync(physical,alias,'junction');
+    process.env.CODEX_HOME=alias;
+    await assert.rejects(run(dst),{code:'ISOLATION_REQUIRED'});
+    process.env.CODEX_HOME=physical;
+    await assert.rejects(run(alias),{code:'ISOLATION_REQUIRED'});
+    fs.unlinkSync(alias);
+  }
+});
+test('R2-M4 plan and apply refuse nested rollout without writes',async t=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'rb019-'));
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  const src=path.join(root,'src'), dst=path.join(root,'dst');
+  fs.mkdirSync(src); fs.mkdirSync(dst);
+  const rows=[{type:'session_meta',payload:{id:randomUUID(),cwd:root}},{type:'response_item',
+    payload:{type:'message',role:'assistant',phase:{attachment:'x'},content:[{type:'output_text',text:'ok'}]}}];
+  fs.writeFileSync(path.join(src,'input'),rows.map(r=>JSON.stringify(r)).join('\n'));
+  for(const cmd of ['plan','apply']) {
+    await assert.rejects(execute([cmd,'--source-profile',src,'--target-profile',dst,
+      '--direction','codex-to-dsh','--session','input'],{inspect:()=>known,decode,workspace:()=> 'w',convert:assert.fail}),
+      {code:'UNSUPPORTED_CONTENT'});
+    assert.deepEqual(fs.readdirSync(dst,{recursive:true}),[]);
+  }
 });

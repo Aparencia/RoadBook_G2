@@ -22,12 +22,33 @@ function findCodex() {
   } catch { /* explicit --codex remains available */ }
   return paths.map(d => path.join(d,'codex.exe')).find(f => fs.existsSync(f)) ?? 'codex.exe';
 }
+// Resolve even an absent default via its deepest existing parent. A dangling
+// junction or an inaccessible component must never be treated as absent.
+function physical(dir) {
+  let parent = path.resolve(dir);
+  const suffix = [];
+  while (!fs.lstatSync(parent,{throwIfNoEntry:false})) {
+    check(path.dirname(parent) !== parent,'ISOLATION_REQUIRED');
+    suffix.unshift(path.basename(parent));
+    parent = path.dirname(parent);
+  }
+  const resolved = fs.realpathSync.native(parent);
+  check(fs.statSync(resolved).isDirectory(),'ISOLATION_REQUIRED');
+  return path.join(resolved,...suffix);
+}
 function isolated(dir) {
   const rel = path.relative(os.tmpdir(),dir);
   const active = [env.DSH_HOME,env.CODEX_HOME,...[os.homedir(),env.HOME,env.USERPROFILE]
     .filter(Boolean).flatMap(home=>['.dsh','.codex'].map(n=>path.join(home,n)))].filter(Boolean);
   const outside = (a,b) => path.isAbsolute(path.relative(a,b)) || path.relative(a,b).startsWith('..'+path.sep);
-  return active.every(home=>outside(home,dir) && outside(dir,home)) && !path.isAbsolute(rel) && /^rb019-[\w-]+[\\/].+/.test(rel);
+  if (path.isAbsolute(rel) || !/^rb019-[\w-]+[\\/].+/.test(rel)) return false;
+  try {
+    const candidate = physical(dir);
+    return active.every(home=>{
+      const real = physical(home);
+      return outside(home,dir) && outside(dir,home) && outside(real,candidate) && outside(candidate,real);
+    });
+  } catch { return false; }
 }
 export async function execute(argv, host = native) {
   const info = { known, directions, experimental:false, node: process.version };

@@ -10,11 +10,11 @@
 | DSH | 预研产品 0.4.0.0，按应用包 0.4.0-rc.1 匹配，Electron 内检查导入器及七个存储符号（含 scanZstdFrames 和 assertIndependentHeaderFrame） | 0.4.1-alpha.1 只做隔离实验。v4 双帧 zstd、严格扫描器，未登记桌面索引 |
 | Codex | codex-cli 0.180.0-alpha.5.1，诊断检查二进制 RPC 名，apply 实际握手 | 读 session_meta 与 response_item，核对并行 event_msg。仅支持已识别的纯文本 rollout 子集 |
 
-doctor 默认从 ROADBOOK_DSH 或 `D:\Program Files\AICode\DSH\DeepSeek Harness.exe`、ROADBOOK_CODEX 或 PATH / WindowsApps 解析，可传绝对路径 `--dsh`、`--codex`。默认根是 DSH_HOME 和 CODEX_HOME 下的 sessions，未设置则用用户目录下 .dsh 和 .codex。doctor 支持 --dsh-profile / --codex-profile，方向对应的 --source-profile / --target-profile 优先。只报告路径，不枚举默认会话。迁移必须显式给两个已存在、互不嵌套的目录。--allow-version 要求两者都在系统临时目录的 rb019-标识 子目录内，输出和 manifest 标 experimental。同时拒绝与 DSH_HOME、CODEX_HOME 和默认 .dsh、.codex 相同或互相包含的路径。目录名不能证明隔离，需在独立测试账号确认无活跃宿主及目录映射。doctor 的 rootsConfirmed=false 表示根路径依据配置推算，无法确认桌面后端是 SQLite 还是 JSONL。dshSymbols=loaded 表示已加载函数，codexRpc=static-only 仅确认接口名称存在。实际 RPC 通过下方独立演练验证。
+doctor 默认从 ROADBOOK_DSH 或 `D:\Program Files\AICode\DSH\DeepSeek Harness.exe`、ROADBOOK_CODEX 或 PATH / WindowsApps 解析，可传绝对路径 `--dsh`、`--codex`。默认根是 DSH_HOME 和 CODEX_HOME 下的 sessions，未设置则用用户目录下 .dsh 和 .codex。doctor 支持 --dsh-profile / --codex-profile，方向对应的 --source-profile / --target-profile 优先。只报告路径，不枚举默认会话。迁移必须显式给两个已存在、互不嵌套的目录。--allow-version 要求两者都在系统临时目录的 rb019-标识 子目录内，输出和 manifest 标 experimental。同时拒绝与 DSH_HOME、CODEX_HOME 和默认 .dsh、.codex 相同或互相包含的路径。同时比较原始路径与双方的物理路径，尚未创建的默认目录由最近存在的父目录解析，断链或解析异常拒绝。仅查询配置目录元数据，不扫描活跃会话。目录名不能证明隔离，需在独立测试账号确认无活跃宿主及目录映射。doctor 的 rootsConfirmed=false 表示根路径依据配置推算，无法确认桌面后端是 SQLite 还是 JSONL。dshSymbols=loaded 表示已加载函数，codexRpc=static-only 仅确认接口名称存在。实际 RPC 通过下方独立演练验证。
 
 doctor 接收版本、程序及 profile 选项和方向，不接收 --session 或 --cwd。plan、apply 必须给方向、源和目标 profile 及会话。rollback 只接受目标 profile、运行号和 --json。源文件在转换期间改变会报 SOURCE_CHANGED，应关闭宿主后重新预演。
 
-只接受 user / assistant 非空 UTF-8 文本。拒绝额外系统内容、工具、附件、图片、推理、编辑、分支、合并、未知事件、坏编码和不一致的 cwd。最多 1000 条，消息数组 JSON 512 KiB，文件及 v4 解压各 8 MiB，查找限 6 层、20000 项。允许仅由元数据与消息构成的简化 rollout，出现 task 事件则要求唯一且配对的开始与完成。DSH 仅收独立单行头帧和一个完整事件帧，含 turn/step 时要求按序配对。常规宿主生成的复杂日志很可能被拒绝。预演只验证源格式及目标状态，导入器若改变文本，apply 仍会拒绝。
+只接受 user / assistant 非空 UTF-8 文本。拒绝额外系统内容、工具、附件、图片、推理、编辑、分支、合并、未知事件、坏编码和不一致的 cwd。最多 1000 条，消息数组 JSON 512 KiB，文件及 v4 解压各 8 MiB，查找限 6 层、20000 项。消息 phase 仅支持缺失、null、commentary 或 final_answer，响应、事件回显和冷读使用相同检查。两次冷启动都要求列表含当前目标 ID。允许仅由元数据与消息构成的简化 rollout，出现 task 事件则要求唯一且配对的开始与完成。DSH 仅收独立单行头帧和一个完整事件帧，含 turn/step 时要求按序配对。常规宿主生成的复杂日志很可能被拒绝。预演只验证源格式及目标状态，导入器若改变文本，apply 仍会拒绝。
 
 ## 一次性离线演练
 
