@@ -98,10 +98,9 @@ export async function execute(argv, host = native) {
   }
 }
 
-if (import.meta.main) {
-  const args = process.argv.slice(2);
-  const print = obj => console.log(JSON.stringify(obj,null,args.includes('--json') ? 0 : 2));
-  try { print({ok:true,...await execute(args)}); }
+export async function cli(args,host=native,output=console.log) {
+  const print = obj => output(JSON.stringify(obj,null,args.includes('--json') ? 0 : 2));
+  try { print({ok:true,...await execute(args,host)}); return 0; }
   catch (e) {
     const code = e.code?.startsWith('ERR_PARSE_ARGS') ? 'USAGE' : e.code ?? 'FORMAT_CHANGED';
     const hints = {
@@ -121,8 +120,13 @@ if (import.meta.main) {
       VERIFY_FAILED:'保留源文件，核对冷读角色、正文与目标 ID',
       SOURCE_CHANGED:'关闭源宿主后重新预演'
     };
-    print({ok:false,...e.info,code,conflict:code === 'CONFLICT',
+    const {primary,cleanup,warnings,lock,temp,recovery,held,manifest,file,runId} = e;
+    print({ok:false,...e.info,code,primary,cleanup,warnings,lock,temp,recovery,held,manifest,file,runId,
+      committed:false,conflict:code === 'CONFLICT',
       hint:hints[code] ?? '核对宿主退出状态、文件权限与路径，见 design/sync.md'});
-    process.exitCode = 1;
+    return 1;
   }
 }
+
+
+if (import.meta.main) process.exitCode = await cli(process.argv.slice(2));

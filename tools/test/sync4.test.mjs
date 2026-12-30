@@ -188,3 +188,117 @@ test('M5 resigned manifest cannot escape sessions',async t=>{
     assert.deepEqual(snapshot(),before);
   }
 });
+
+
+const denied = () => { throw Object.assign(Error('denied'),{code:'EPERM'}); };
+test('R2-M1 outstanding writer survives refused deletion',async t=>{
+  const {target,options}=setup(t), r=await apply(options,native);
+  const fd=fs.openSync(r.file,'a'), unlink=fs.unlinkSync;
+  let wrote=false;
+  function append() { fs.writeSync(fd,'!'); fs.fsyncSync(fd); wrote=true; }
+  t.mock.method(fs,'unlinkSync',f=>{
+    if(f.endsWith('.held') && !wrote) append();
+    return unlink(f);
+  });
+  try {
+    await assert.rejects(rollback(target,r.runId),{code:'CONFLICT'});
+    if (!wrote) append();
+  } finally { fs.closeSync(fd); }
+  assert.equal(fs.readFileSync(r.file,'utf8'),'native!');
+  assert.ok(fs.existsSync(r.manifest));
+});
+test('R2-M2 failed held delete and failed manifest republish retain retry copy',async t=>{
+  const {target,options}=setup(t), r=await apply(options,native);
+  const unlink=fs.unlinkSync, link=fs.linkSync;
+  let fault=true;
+  t.mock.method(fs,'unlinkSync',f=>{
+    if (fault && f.endsWith('.held')) {fault=false;denied();}
+    unlink(f);
+  });
+  t.mock.method(fs,'linkSync',(a,b)=>b===r.manifest?denied():link(a,b));
+  await assert.rejects(rollback(target,r.runId),e=>e.code==='RECOVERY_REQUIRED' &&
+    e.primary==='EPERM' && e.runId===r.runId && fs.existsSync(e.recovery));
+  assert.equal(fs.readFileSync(r.file,'utf8'),'native');
+  t.mock.restoreAll();
+  assert.equal((await rollback(target,r.runId)).status,'ROLLED_BACK');
+  assert.equal(fs.existsSync(path.dirname(r.manifest)),false);
+});
+test('R2-M2 apply abort retains explicit recovery and retry',async t=>{
+  const {target,options,snapshot}=setup(t), before=snapshot();
+  const unlink=fs.unlinkSync, link=fs.linkSync;
+  t.mock.method(fs,'linkSync',(a,b)=>b.endsWith('.zstd')?denied():link(a,b));
+  t.mock.method(fs,'unlinkSync',f=>f.endsWith('manifest.json')?denied():unlink(f));
+  let id;
+  await assert.rejects(apply(options,native),e=>{
+    id=e.runId;
+    return e.code==='RECOVERY_REQUIRED' && e.primary==='CONFLICT' && fs.existsSync(e.manifest);
+  });
+  t.mock.restoreAll();
+  await rollback(target,id);
+  assert.deepEqual(snapshot(),before);
+});
+test('R2-M5 registration race compensates only our generation',async t=>{
+  const {options,snapshot}=setup(t), link=fs.linkSync;
+  t.mock.method(fs,'linkSync',(a,b)=>{
+    if(b.endsWith('.zstd')) fs.writeFileSync(b.slice(0,-5),'third',{flag:'wx'});
+    link(a,b);
+  });
+  await assert.rejects(apply(options,native),{code:'CONFLICT'});
+  assert.deepEqual(snapshot().map(([f,b])=>[path.basename(f),Buffer.from(b,'hex').toString()]),
+    [['session.v4.jsonl','third'],['unrelated','keep']]);
+});
+test('R2-S1 primary failure and combined cleanup warnings',async t=>{
+  const {target,options}=setup(t), unlink=fs.unlinkSync;
+  t.mock.method(fs,'unlinkSync',f=>f.endsWith('.lock') || (f.includes('.zstd.') && f.endsWith('.tmp'))?denied():unlink(f));
+  await assert.rejects(apply(options,async()=>{throw Object.assign(Error('host'),{code:'HOST_PROTOCOL'});}),
+    e=>e.code==='HOST_PROTOCOL' && e.cleanup[0].code==='EPERM' && fs.existsSync(e.lock));
+  unlink(path.join(target,'.roadbook-sync.lock'));
+  const r=await apply(options,native);
+  assert.equal(r.status,'APPLIED');
+  assert.deepEqual(r.warnings,['TEMP_RETAINED','LOCK_RETAINED']);
+  for(const file of [r.temp,r.lock,r.file,r.manifest]) assert.ok(fs.existsSync(file));
+  unlink(r.temp); unlink(r.lock);
+  assert.equal((await apply(options,assert.fail)).status,'NOOP');
+});
+
+
+test('R2-S1 CLI JSON preserves primary and committed cleanup states',async t=>{
+  const {cli}=await import('../sync.mjs');
+  const {target,root,options}=setup(t);
+  const src=path.join(root,'src');
+  fs.mkdirSync(src);
+  fs.writeFileSync(path.join(src,'input'),'x');
+  const args=['apply','--json','--direction',options.direction,'--source-profile',src,
+    '--target-profile',target,'--session','input','--allow-version'];
+  const host={inspect:()=>options.versions,workspace:()=>options.workspace,decode:()=>options.source,
+    convert:()=>{throw Object.assign(Error('host'),{code:'HOST_PROTOCOL'});}};
+  const unlink=fs.unlinkSync;
+  t.mock.method(fs,'unlinkSync',f=>f.endsWith('.lock') || (f.includes('.zstd.') && f.endsWith('.tmp'))?denied():unlink(f));
+  let result;
+  const run=()=>cli(args,host,line=>{result=JSON.parse(line);});
+  assert.equal(await run(),1);
+  assert.equal(result.code,'HOST_PROTOCOL');
+  assert.equal(result.cleanup[0].code,'EPERM');
+  unlink(result.lock);
+  host.convert=(_,s,p)=>({bytes:Buffer.from('native'),restored:{...s,id:p.targetId}});
+  assert.equal(await run(),0);
+  assert.deepEqual(result.warnings,['TEMP_RETAINED','LOCK_RETAINED']);
+  unlink(result.temp); unlink(result.lock);
+  t.mock.restoreAll();
+  assert.equal(await run(),0);
+  assert.equal(result.status,'NOOP');
+});
+test('R2-M1 new writer is denied during final unlink',async t=>{
+  const {target,options}=setup(t), r=await apply(options,native);
+  const unlink=fs.unlinkSync;
+  let checked=false;
+  t.mock.method(fs,'unlinkSync',f=>{
+    if (f.endsWith('.held')) {
+      assert.throws(()=>fs.appendFileSync(f,'!'),e=>['EBUSY','EPERM','EACCES'].includes(e.code));
+      checked=true;
+    }
+    unlink(f);
+  });
+  assert.equal((await rollback(target,r.runId)).status,'ROLLED_BACK');
+  assert.ok(checked);
+});
