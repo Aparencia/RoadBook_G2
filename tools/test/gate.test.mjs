@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { checkCards } from '../gate.mjs';
 import { scopeSha } from '../lib/receipts.mjs';
 import { baseRepo, headSha, makeRepo, runCli, scriptPath, sh, writeFile } from './helpers.mjs';
 
@@ -159,4 +160,34 @@ test('R-018 gate 对账历史卡号，只认 STATE 完整 token', t => {
   assert.equal(green.status, 0, green.stdout);
   assert.match(green.stdout, /\[绿\] cards 2\/2/);
   assert.deepEqual(fs.readFileSync(index), before);
+});
+
+test('R018S2 自洽回执中的异常卡号不能由 STATE 放行', t => {
+  const repo = makeRepo();
+  t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
+  commitWithReceipt(repo, { card: 'R-9990' });
+  const args = ['--skip-tests', '--cwd', repo];
+  const r = runCli(GATE, [...args, '--json']);
+  assert.equal(r.status, 1, r.stdout);
+  const { receipts, cards } = JSON.parse(r.stdout);
+  assert.equal(receipts.ok, true);
+  assert.deepEqual(cards, { ok: false, total: 0, matched: 0, missing: [], invalid: ['R-9990'], legacy: [] });
+  writeFile(repo, 'STATE.md', 'R-9990\n');
+  const text = runCli(GATE, args);
+  assert.equal(text.status, 1);
+  assert.match(text.stdout, /\[红\] cards 0\/0，非法卡号 R-9990/);
+  assert.deepEqual(checkCards(repo, new Set(['foo', 'R-15', 'G1a', 'G0', 'R-018a', 'R-018'])), {
+    ok: false, total: 1, matched: 0, missing: ['R-018'],
+    invalid: ['R-018a', 'R-15', 'foo'], legacy: ['G0', 'G1a'],
+  });
+});
+
+test('R018S2 历史 G1a 不要求 STATE 登记且不计入需求卡数', t => {
+  const repo = makeRepo();
+  t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
+  commitWithReceipt(repo, { card: 'G1a' });
+  const r = runCli(GATE, ['--skip-tests', '--cwd', repo, '--json']);
+  assert.equal(r.status, 0, r.stdout);
+  assert.deepEqual(JSON.parse(r.stdout).cards,
+    { ok: true, total: 0, matched: 0, missing: [], invalid: [], legacy: ['G1a'] });
 });

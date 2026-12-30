@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// tools/gate.mjs · 2G 唯一的"完成"入口：tests + 全历史回执 + 需求卡
+// tools/gate.mjs · 2G 唯一的"完成"入口：tests + 全历史回执 + 需求卡对账（兼容历史 G 系列，异常卡判红）
 // 判据见 AGENTS.md §1 与 PROCESS.md 第 3 段。只读，不写盘、不碰索引。
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -17,9 +17,10 @@ const USAGE = `用法：
 判据：
   1. node --test tools/test/ 退出 0，且实际执行数（passed）> 0、失败数 = 0
   2. 全部提交回执五字段自洽（根提交单独校验 + 根之后的区间），黄也判红
-  3. 历史需求卡号在当前 STATE.md 中有完整 token
+  3. R-三位数字须在工作树 STATE.md 中有完整 token（两侧不紧邻 ASCII 字母数字）。
+     G 加数字及可选的单个小写字母为历史兼容卡，其余卡号判红。
 
---skip-tests 仅供内部排查；发布读数不得使用。
+--skip-tests 仍查回执和卡号，仅供内部排查；发布读数不得使用。
 退出码：0 绿；1 红；2 环境或用法错误。`;
 
 class UsageError extends Error {}
@@ -136,7 +137,7 @@ export function runReceipts(root, head, cards = new Set()) {
     total += r.payload.summary.total;
     for (const c of r.payload.commits ?? []) {
       const card = c.receipt?.['Roadbook-Card'];
-      if (/^R-\d{3}$/.test(card)) cards.add(card);
+      if (typeof card === 'string' && card.length) cards.add(card);
       for (const p of c.problems ?? []) {
         if (p.level === 'red' || p.level === 'warn') {
           problems.push({ sha: c.short, level: p.level, code: p.code, detail: p.detail });
@@ -153,8 +154,16 @@ export function checkCards(root, cards) {
   try { state = fs.readFileSync(path.join(root, 'STATE.md'), 'utf8'); }
   catch (err) { if (err.code !== 'ENOENT') throw err; }
   const tokens = new Set(state.match(/(?<![A-Za-z0-9])R-\d{3}(?![A-Za-z0-9])/g));
-  const missing = [...cards].filter(card => !tokens.has(card)).sort();
-  return { ok: !missing.length, total: cards.size, matched: cards.size - missing.length, missing };
+  const missing = [], invalid = [], legacy = [];
+  let total = 0;
+  for (const card of [...cards].sort()) {
+    if (/^R-\d{3}$/.test(card)) {
+      total++;
+      if (!tokens.has(card)) missing.push(card);
+    } else if (/^G\d+[a-z]?$/.test(card)) legacy.push(card);
+    else invalid.push(card);
+  }
+  return { ok: !missing.length && !invalid.length, total, matched: total - missing.length, missing, invalid, legacy };
 }
 
 function finish(opts, payload, lines, code) {
@@ -226,8 +235,11 @@ export function main(argv) {
     `[${receipts.ok ? '绿' : '红'}] receipts ${receipts.okCount}/${receipts.total}` +
       `${receipts.warn ? `，黄 ${receipts.warn}` : ''}${receipts.red ? `，红 ${receipts.red}` : ''}`,
   );
+  const issues = [];
+  if (cards.missing.length) issues.push('STATE.md 缺少 ' + cards.missing.join(', '));
+  if (cards.invalid.length) issues.push('非法卡号 ' + cards.invalid.join(', '));
   lines.push(`[${cards.ok ? '绿' : '红'}] cards ${cards.matched}/${cards.total}` +
-    (cards.ok ? '' : '，STATE.md 缺少 ' + cards.missing.join(', ')));
+    (cards.ok ? '' : '，' + issues.join('；')));
   for (const p of receipts.problems.slice(0, 20)) {
     lines.push(`      ${p.level === 'warn' ? '黄' : '红'} ${p.code} ${p.sha ?? ''}：${p.detail}`);
   }

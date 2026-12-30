@@ -31,6 +31,7 @@ function validBatch(record, scope, gate) {
   return typeof data.name === 'string' && typeof data.short === 'string' &&
     cards?.ok === true && Number.isSafeInteger(cards.total) && cards.total >= 0 &&
     cards.matched === cards.total && cards.missing?.length === 0 &&
+    (cards.invalid === undefined || (Array.isArray(cards.invalid) && cards.invalid.length === 0)) &&
     data.output === gateText(data.name, data.short, c, r, cards);
 }
 

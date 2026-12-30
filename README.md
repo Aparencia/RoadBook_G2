@@ -52,7 +52,9 @@ R-010 之后新增的 Tools、Preview、Review 与原独立「RoadBook 圈迹」
 
 ## 门禁与回执
 
-`node tools/gate.mjs`：tests 实际执行数（passed）> 0 且失败 0，全历史回执无红无黄，历史需求卡 `R-xxx` 均在工作树 `STATE.md` 出现（两侧不能紧邻 ASCII 字母数字，`--skip-tests` 仍查 `cards`，JSON 的 `cards.missing` 列出缺号，早期 G 系列不计）；退出 0 才是"完成"。
+`node tools/gate.mjs`：tests 实际执行数（passed）> 0 且失败 0，全历史回执无红无黄，历史需求卡 `R-\d{3}` 均在工作树 `STATE.md` 以完整 token 出现（两侧不能紧邻 ASCII 字母数字）。兼容历史卡 `^G\d+[a-z]?$`，不计入需求卡总数。其他卡号即使写入 STATE 也判红。退出 0 才是"完成"。
+
+`--skip-tests` 仍检查全历史回执和卡号。`--json` 中 `cards.missing` 列出缺少的需求卡，`cards.invalid` 列出非法卡号，`cards.legacy` 列出历史兼容卡。
 `tools/receipt.mjs` 是提交入口：`stage` 预演与暂存、`commit` 提交并回读、`verify` 审计历史、`show` 读单笔回执。设计见 [design/git-commit.md](<design/git-commit.md>)。
 
 ```

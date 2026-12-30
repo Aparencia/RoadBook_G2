@@ -7,7 +7,7 @@ import { commitBatch } from '../lib/commit.mjs';
 import { seal } from '../lib/batch.mjs';
 import { makeRepo, headSha, scriptPath, sh, writeFile } from './helpers.mjs';
 
-function fixture(t) {
+function fixture(t, card = 'R-018') {
   const root = makeRepo();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   for (const file of ['batch.mjs', 'gate.mjs', 'verify.mjs', 'lib/git.mjs', 'lib/batch.mjs', 'lib/audit.mjs', 'lib/receipts.mjs']) {
@@ -16,7 +16,7 @@ function fixture(t) {
   writeFile(root, 'STATE.md', 'R-018\n');
   writeFile(root, 'tools/test/one.test.mjs', "import test from 'node:test'; test('one', () => {});\n");
   sh(root, ['add', '-A']);
-  const fields = { card: 'R-018', batch: 'R-018.1', type: 'test', scope: 'audit', summary: 'fixture', gate: 'fixture' };
+  const fields = { card, batch: 'R-018.1', type: 'test', scope: 'audit', summary: 'fixture', gate: 'fixture' };
   assert.ok(commitBatch(root, fields, sh(root, ['write-tree']).trim()).ok);
   const parent = headSha(root);
   writeFile(root, 'code.js');
@@ -134,4 +134,25 @@ test('R018fix S1 拒绝过期证据不刷新真实索引', t => {
   assert.ok(index().equals(bytes), 'index bytes changed');
   const tree = sh(root, ['write-tree']).trim();
   assert.equal(commit(gate, '-', 0, { ...proof(f), tree }, tree).code, 'OK');
+});
+
+test('R018S2 full pre 遇异常卡不得出证', t => {
+  const { root, run, tree } = fixture(t, 'foo');
+  const result = run(['tools/batch.mjs', 'pre'], 1);
+  assert.equal(result.receipts.ok, true);
+  assert.deepEqual(result.cards.invalid, ['foo']);
+  assert.equal(result.receipt, null);
+  assert.equal(fs.existsSync(path.join(root, '.git/roadbook-2g/audit', tree + '.json')), false);
+});
+
+test('R018S2 full 证据拒绝重签的异常卡，兼容旧记录', async t => {
+  const { differences } = await import('../lib/audit.mjs');
+  const { run, tree, parent } = fixture(t);
+  const pre = run(['tools/batch.mjs', 'pre'], 0);
+  const { checksum, ...data } = JSON.parse(fs.readFileSync(pre.evidence));
+  const compare = cards => differences(seal({ ...data, cards }), parent, tree, pre.receipt, 'full');
+  assert.deepEqual(compare({ ...data.cards, invalid: ['foo'] }), ['batch']);
+  assert.deepEqual(compare({ ok: true, matched: 1, total: 1, missing: [] }), []);
+  assert.deepEqual(data.cards.invalid, []);
+  assert.deepEqual(data.cards.legacy, []);
 });

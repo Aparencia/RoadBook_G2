@@ -129,9 +129,9 @@ function verify() {
   const checks = reused ? record.checks : execute(scope, binding);
   const checksMs = elapsed(checkStart);
   const receiptStart = performance.now();
-  const ids = new Set();
-  const receipts = runReceipts(root, head, ids);
-  const cards = scope === 'full' ? checkCards(root, ids) : null;
+  const cardValues = new Set();
+  const receipts = runReceipts(root, head, cardValues);
+  const cards = scope === 'full' ? checkCards(root, cardValues) : null;
   const receiptsMs = elapsed(receiptStart);
   if (digest(before) !== digest(snapshot())) stop('SNAPSHOT_CHANGED');
   const ok = checks.ok && receipts.ok && receipts.total > 0 && (!cards || cards.ok);
