@@ -37,7 +37,7 @@ export function read(file, limit = max) {
   return data;
 }
 
-function matching(root, id, kind) {
+function matching(root, id, kind, target = false) {
   const found = [];
   let remaining = 20000;
   function walk(dir, depth) {
@@ -45,7 +45,8 @@ function matching(root, id, kind) {
     for (const name of fs.readdirSync(dir)) {
       check(--remaining >= 0, 'LIMIT');
       const file = safe(path.join(dir,name));
-      if (stat(file).isDirectory()) walk(file,depth+1);
+      if (target && kind === 'dsh' && path.basename(dir).toLowerCase() === id) found.push(file);
+      else if (stat(file).isDirectory()) walk(file,depth+1);
       else if (kind === 'dsh' ? name === 'session.v4.jsonl.zstd' && path.basename(dir) === id
         : name.endsWith('-' + id + '.jsonl')) found.push(file);
     }
@@ -72,7 +73,8 @@ export function targetId(direction, sourceId) {
 }
 function destination(root, direction, id, workspace, time) {
   if (direction === 'codex-to-dsh') {
-    check(typeof workspace === 'string' && workspace && !/[\\/:]/.test(workspace), 'UNSAFE_PATH');
+    check(typeof workspace === 'string' && workspace && !/[\\/:*?"<>|\x00-\x1f]|[. ]$/.test(workspace) &&
+      !/^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i.test(workspace),'UNSAFE_PATH');
     return safe(path.join(root,'sessions',workspace,id,'session.v4.jsonl.zstd'));
   }
   check(direction === 'dsh-to-codex','USAGE');
@@ -115,7 +117,7 @@ export function plan({ source, direction, target, workspace, versions, experimen
   const old = previous[0];
   const time = old?.time ?? new Date().toISOString();
   const file = destination(target,direction,id,workspace,time);
-  const matches = matching(target,id,direction === 'codex-to-dsh' ? 'dsh' : 'codex');
+  const matches = matching(target,id,direction === 'codex-to-dsh' ? 'dsh' : 'codex',true);
   if (old) {
     check(previous.length === 1 && old.sourceDigest === sourceDigest && old.file === file &&
       matches.length === 1 && matches[0] === file && sha(read(file)) === old.digest,'CONFLICT');
@@ -130,19 +132,43 @@ export function plan({ source, direction, target, workspace, versions, experimen
 
 async function locked(root, fn) {
   const lock = safe(path.join(profile(root),state+'.lock'));
-  try { fs.writeFileSync(lock,'',{ flag: 'wx', mode: 0o600 }); }
+  const owner = randomUUID();
+  try { fs.writeFileSync(lock,owner,{ flag: 'wx', mode: 0o600 }); }
   catch (e) { if (e.code === 'EEXIST') check(false,'LOCKED'); throw e; }
-  try { return await fn(); } finally { fs.unlinkSync(safe(lock)); }
+  let result;
+  try { result = await fn(); return result; }
+  finally {
+    try {
+      check(read(lock,128).toString() === owner,'LOCKED');
+      fs.unlinkSync(lock);
+    } catch (e) {
+      if (!result) throw e;
+      Object.assign(result,{ warning:'LOCK_RETAINED', lock, hint:'停止后续操作，人工核查锁归属及残留文件' });
+    }
+  }
 }
 function publish(file, bytes) {
-  fs.mkdirSync(path.dirname(safe(file)),{ recursive: true, mode: 0o700 });
+  let ancestor = path.dirname(safe(file));
+  while (!stat(ancestor)) ancestor = path.dirname(ancestor);
+  fs.mkdirSync(path.dirname(file),{ recursive: true, mode: 0o700 });
   const tmp = safe(file+'.'+randomUUID()+'.tmp');
-  const fd = fs.openSync(tmp,'wx',0o600);
+  let fd;
   try {
+    fd = fs.openSync(tmp,'wx',0o600);
     try { fs.writeFileSync(fd,bytes); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
     check(!stat(safe(file)), 'CONFLICT');
-    fs.renameSync(tmp,file);
-  } finally { if (stat(safe(tmp))) fs.unlinkSync(tmp); }
+    try { fs.linkSync(tmp,file); }
+    catch (e) {
+      if (['EEXIST','EPERM'].includes(e.code)) check(false,'CONFLICT');
+      throw e;
+    }
+  } catch (e) {
+    if (fd !== undefined) fs.unlinkSync(tmp);
+    prune(path.dirname(file),ancestor);
+    throw e;
+  }
+  // The link is the commit point. Cleanup cannot invalidate a published target.
+  try { fs.unlinkSync(tmp); } catch { return tmp; }
 }
 function prune(dir, stop) {
   while (inside(stop,dir)) {
@@ -164,12 +190,14 @@ export function apply(options, convert) {
       workspace, file, original, time, versions, experimental, digest: sha(bytes) };
     let saved = false;
     try {
-      publish(manifest,JSON.stringify({ ...m, checksum: sha(JSON.stringify(m)) }));
+      const leftover = publish(manifest,JSON.stringify({ ...m, checksum: sha(JSON.stringify(m)) }));
       saved = true;
+      check(!leftover,'TEMP_RETAINED');
       load(target,runId);
-      publish(file,bytes);
+      const temp = publish(file,bytes);
+      if (temp) Object.assign(p,{warning:'TEMP_RETAINED',temp});
     } catch (e) {
-      if (saved) fs.unlinkSync(safe(manifest));
+      if (saved) fs.unlinkSync(manifest);
       prune(path.dirname(manifest),target);
 
       throw e;
@@ -181,12 +209,37 @@ export function apply(options, convert) {
 export function rollback(target, runId) {
   return locked(target, () => {
     const m = load(target,runId);
-    check(stat(m.file)?.isFile() && sha(read(m.file)) === m.digest, 'CONFLICT');
+    const identity = fs.lstatSync(m.file,{bigint:true,throwIfNoEntry:false});
+    check(identity?.isFile() && sha(read(m.file)) === m.digest, 'CONFLICT');
     const manifest = backup(target,runId);
     const bytes = read(manifest);
-    fs.unlinkSync(manifest);
-    try { fs.unlinkSync(safe(m.file)); }
-    catch (e) { publish(manifest,bytes); throw e; }
+    const held = safe(m.file+'.'+randomUUID()+'.held');
+    const unchanged = () => {
+      const current = fs.lstatSync(safe(held),{bigint:true});
+      check(!stat(m.file) && current.ino === identity.ino && current.dev === identity.dev &&
+        sha(read(held)) === m.digest,'CONFLICT');
+    };
+    fs.renameSync(safe(m.file),held);
+    try {
+      unchanged();
+      check(bytes.equals(read(manifest)),'BAD_BACKUP');
+      fs.unlinkSync(manifest);
+      unchanged();
+      fs.unlinkSync(held);
+    } catch (error) {
+      // Never replace a recreated path. Keep the isolated copy as recovery evidence.
+      try {
+        if (!stat(manifest)) publish(manifest,bytes);
+      } finally {
+        try {
+          if (!stat(m.file)) {
+            fs.linkSync(safe(held),safe(m.file));
+            fs.unlinkSync(held);
+          }
+        } catch { check(false,'RECOVERY_REQUIRED'); }
+      }
+      throw error;
+    }
     prune(path.dirname(manifest),target);
     return { status: 'ROLLED_BACK', runId, file: m.file };
   });

@@ -60,7 +60,7 @@ test('Sync · changed target, corrupt backup, unmanaged file and escape refused 
   fs.writeFileSync(r.manifest,'{}');
   await refused('BAD_BACKUP');
   fs.unlinkSync(r.manifest);
-  refused('BAD_BACKUP');
+  await refused('BAD_BACKUP');
   fs.rmdirSync(path.dirname(r.manifest));
   const before = snapshot();
   await assert.rejects(apply(options,assert.fail), { code: 'CONFLICT' });
@@ -69,7 +69,7 @@ test('Sync · changed target, corrupt backup, unmanaged file and escape refused 
   assert.deepEqual(snapshot(),before);
 });
 
-test('Sync · lock contention, failed conversion, rename failure, junction and file limit', async t => {
+test('Sync · lock contention, failed conversion, publication failure, junction and file limit', async t => {
   const { options, snapshot, target, root } = setup(t);
   const before = snapshot();
   await assert.rejects(apply(options,async () => {
@@ -77,14 +77,15 @@ test('Sync · lock contention, failed conversion, rename failure, junction and f
     throw Error('conversion');
   }), /conversion/);
   assert.deepEqual(snapshot(),before);
-  const rename = fs.renameSync;
-  t.mock.method(fs,'renameSync',(a,b) => {
+  const rename = fs.linkSync;
+  t.mock.method(fs,'linkSync',(a,b) => {
     assert.equal(path.dirname(a),path.dirname(b));
     if (b.endsWith('.zstd')) throw Error('publish');
     return rename(a,b);
   });
   await assert.rejects(apply(options,async () => Buffer.from('x')),/publish/);
   assert.deepEqual(snapshot(),before);
+  assert.deepEqual(fs.readdirSync(target),['unrelated']);
   const other = path.join(root,'other');
   fs.mkdirSync(other);
   const linked = path.join(root,'linked');
@@ -92,4 +93,98 @@ test('Sync · lock contention, failed conversion, rename failure, junction and f
   await assert.rejects(apply({ ...options, target: linked },assert.fail), { code: 'UNSAFE_PATH' });
   assert.deepEqual(fs.readdirSync(other),[]);
   assert.throws(() => read(path.join(target,'unrelated'),1), { code: 'LIMIT' });
+});
+
+
+import { sha } from '../lib/sync/model.mjs';
+const native = async () => Buffer.from('native');
+test('M1 late creator wins at both publication points', async t => {
+  const {options,target} = setup(t);
+  let suffix, occupied;
+  for (const key of ['renameSync','linkSync']) {
+    const original = fs[key];
+    t.mock.method(fs,key,(a,b)=>{
+      if (b.endsWith(suffix)) fs.writeFileSync(occupied=b,'third',{flag:'wx'});
+      return original(a,b);
+    });
+  }
+  for (suffix of ['.zstd','manifest.json']) {
+    await assert.rejects(apply(options,native),{code:'CONFLICT'});
+    assert.equal(fs.readFileSync(occupied,'utf8'),'third');
+    assert.ok(!fs.readdirSync(target,{recursive:true}).some(x=>x.endsWith('.tmp')));
+    fs.unlinkSync(occupied);
+  }
+});
+for (const phase of ['rename','manifest','denied','replace','restore']) test('M2 rollback window '+phase,async t=>{
+  const {target,options,snapshot} = setup(t);
+  const r = await apply(options,native), before = snapshot();
+  const rename = fs.renameSync, unlink = fs.unlinkSync;
+  t.mock.method(fs,'renameSync',(a,b)=>{
+    if (a===r.file && phase==='rename') fs.appendFileSync(a,'!');
+    if (a===r.file && phase==='replace') {
+      fs.renameSync(a+'.replacement',a);
+    }
+    return rename(a,b);
+  });
+  if (phase==='replace') fs.writeFileSync(r.file+'.replacement','native');
+  if (phase==='restore') t.mock.method(fs,'linkSync',()=>{throw Error('blocked');});
+  t.mock.method(fs,'unlinkSync',f=>{
+    if (f===r.manifest) {
+      if (phase==='manifest') fs.appendFileSync(r.file,'!');
+      if (phase==='denied' || phase==='restore') throw Object.assign(Error('deny'),{code:'EPERM'});
+    }
+    return unlink(f);
+  });
+  await assert.rejects(rollback(target,r.runId),{code:phase==='restore'?'RECOVERY_REQUIRED':phase==='denied'?'EPERM':'CONFLICT'});
+  assert.ok(fs.existsSync(r.manifest));
+  if (phase==='denied') assert.deepEqual(snapshot(),before);
+  else if (phase==='replace') assert.equal(fs.readFileSync(r.file,'utf8'),'native');
+  else if (phase==='restore') assert.ok(snapshot().some(([f])=>f.endsWith('.held')));
+  else assert.ok(fs.readFileSync(r.file,'utf8').endsWith('!'));
+});
+test('M3 unlock failure preserves committed outcome',async t=>{
+  const {target,options} = setup(t);
+  const unlink = fs.unlinkSync;
+  t.mock.method(fs,'unlinkSync',f=>{
+    if(f.endsWith('.lock')) throw Error('deny');
+    unlink(f);
+  });
+  const r = await apply(options,native);
+  assert.equal(r.warning,'LOCK_RETAINED');
+  assert.equal(r.status,'APPLIED');
+  assert.equal(fs.readFileSync(r.file,'utf8'),'native');
+  unlink(r.lock);
+  const back = await rollback(target,r.runId);
+  assert.equal(back.warning,'LOCK_RETAINED');
+  assert.equal(back.status,'ROLLED_BACK');
+  assert.ok(fs.existsSync(back.lock) && !fs.existsSync(r.file) && !fs.existsSync(r.manifest));
+});
+test('M4 same identity blocks other generations',async t=>{
+  const {options,snapshot} = setup(t);
+  const dir = path.dirname(plan(options).file);
+  fs.mkdirSync(dir,{recursive:true});
+  for (const name of ['session.v4.jsonl','session.v9.unknown','other']) {
+    const f = path.join(dir,name);
+    fs.writeFileSync(f,'third');
+    const before = snapshot();
+    await assert.rejects(apply(options,native),{code:'CONFLICT'});
+    assert.deepEqual(snapshot(),before);
+    fs.unlinkSync(f);
+  }
+});
+test('M5 resigned manifest cannot escape sessions',async t=>{
+  const {target,options,snapshot} = setup(t);
+  const r = await apply(options,native);
+  const {checksum,...m} = JSON.parse(fs.readFileSync(r.manifest));
+  m.file = path.join(target,r.targetId,path.basename(r.file));
+  fs.mkdirSync(path.dirname(m.file));
+  fs.writeFileSync(m.file,'third');
+  m.digest = sha('third');
+  for(const workspace of ['..','a/../b','.','nul','x ','x.','x?']) {
+    m.workspace = workspace;
+    fs.writeFileSync(r.manifest,JSON.stringify({...m,checksum:sha(JSON.stringify(m))}));
+    const before = snapshot();
+    await assert.rejects(rollback(target,r.runId),{code:'UNSAFE_PATH'});
+    assert.deepEqual(snapshot(),before);
+  }
 });
