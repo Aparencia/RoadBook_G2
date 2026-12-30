@@ -175,3 +175,19 @@ test('R018fix M3 同树 DIRTY 后不可凭旧回执通过 post，重新 pre 可�
   commit(retry.receipt);
   assert.equal(run('post').ok, true);
 });
+
+for (const posted of [false, true]) {
+  test('R018R2 M1 空暂存 pre 保留既成证据，首次 post ' + (posted ? '之后' : '之前'), t => {
+    const { stage, run, commit } = fixture(t);
+    if (posted) stage('tools/test/sentinel.test.mjs', "import test from 'node:test'; test('ok', () => {});\n");
+    else stage('README.md', '# docs\n');
+    const pre = run('pre');
+    const bytes = fs.readFileSync(pre.evidence);
+    commit(pre.receipt);
+    if (posted) assert.equal(run('post').ok, true);
+    assert.equal(run('pre', 2).code, 'EMPTY_STAGE');
+    assert.deepEqual(fs.readFileSync(pre.evidence), bytes);
+    assert.equal(run('post').ok, true);
+    assert.deepEqual(fs.readFileSync(pre.evidence), bytes);
+  });
+}

@@ -92,11 +92,13 @@ function verify() {
   const dir = absoluteGitDir(root);
   if (!cwd || !dir || fs.realpathSync(cwd) !== fs.realpathSync(root)) stop('WRONG_REPO', usage);
   const file = path.join(dir, 'roadbook-batch-v1.json');
-  if (pre) fs.rmSync(file, { force: true });
   const auditPath = tree => path.join(dir, 'roadbook-2g', 'audit', tree + '.json');
   const candidate = pre ? read('write-tree').trim() : null;
-  // 同树重试即使在 status 阶段失败，也不得沿用上次成功的证据。
-  if (pre) fs.rmSync(auditPath(candidate), { force: true });
+  // 空暂存时记录属于既成提交。只有待提交树才在 status 前失效，防止 DIRTY 重试沿用旧证据。
+  if (pre && candidate !== read('rev-parse', '--verify', 'HEAD^{tree}').trim()) {
+    fs.rmSync(auditPath(candidate), { force: true });
+    fs.rmSync(file, { force: true });
+  }
   const before = snapshot(candidate);
   const { head, tree, branch, parents } = before;
   const base = pre ? head : parents.length === 1 ? parents[0] : null;
