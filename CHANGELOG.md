@@ -1,5 +1,34 @@
 # CHANGELOG
 
+## [0.17.0] - 2026-12-30
+
+R-018 流程小项落地（并随本版发布已合入 main 的 R-017 工具层/知识查询审查遗留清零）：`gate` 增加全历史需求卡对账（`R-\d{3}` 必须在工作树 `STATE.md` 以完整 token 出现，历史 G 系列兼容，异常卡判红）；新增只读删除台账 `tools/deletions.mjs`；`docs doctor` 增加想法池 30 天到期只读提示；`batch.mjs pre/post` 与 `receipt.mjs commit --evidence` 接入 git-dir 私有 Gate 证据对账。不改回执五字段/schema/verify 退出码，不改其他插件行为（Review 插件仅一行四/五行 gate 兼容回归修复），不发布插件包。
+
+### 范围与提交
+
+- R-017（已合入 main `1d41f19`，未单独发布；随本版发布）：R-012 S1/S2/S3 离线/本机部分与 S-4、R-013 S1 单卡查询归档整体核验；四轮独立审查 M1–M7 全关闭，最终 must-fix 0 / should 2 / nit 0；用户 2026-12-30 接受 S3/S4 为遗留并合入 main（已入 IDEAS）。DSH PTC 真机验收、Review 真机流程等仍留未验。过程文档不单独占用归档版本，原文可在 git 历史 `1d41f19` 查看。
+- R-018 建设（`feature/R-018-flow-items`，用户 2026-12-30「使用codex」授权；从 main `1d41f19` 开出）：R-018.3 `7937caa` gate 需求线对账（判据改动单独一笔，改前红/改后绿）；R-018.4 `3cae38e` 只读删除台账；R-018.5 `db4d43b` doctor 想法池到期；R-018.6 `d955b50` 回执证据对账接入；R-018.7 首轮独立审查 `2723f37`；R-018.8 `5f23451` M1 Review 插件四/五行 gate 兼容（唯一插件例外，一行解析器）；R-018.9 `07cb8fa` M2/S1 证据重试与隔离索引、M3 pre 早失败旧证据失效；R-018.10 `07c620c` M4 gitlink 删除配置隔离与 S3 想法表围栏/表外行；R-018.11 第二轮复审 `665f98c`；R-018.12 `0a2de2c` R2-M1 空暂存保护既成证据；R-018.13 `fb8d34f` R2-S1 表内缺列行保留后续行；R-018.14 第三轮复审 `86588df`；R-018.15 状态回写 `946528f`。
+- R-018 S2/N1 修复（用户 2026-12-30 裁决「先修复 S2/N1 再交付」）：R-018.16 `c48f54f` S2 异常卡判红并保留历史 G 系列兼容（判据改动单独一笔，改前 0/4 → 改后 4/4；full 证据拒绝异常 invalid）；R-018.17 `f78c1e0` N1 同步 AGENTS §1 三条门禁判据（规则版本 2026-12-30.1）与 STATE 项目身份门禁摘要；R-018.18 第四轮定向复审 `29d5525`；R-018.19 状态回写 `795d4e4`。
+- 独立审查（reviewer R-018，四轮）：首轮 must-fix 4（M1–M4）/ should 3（S1–S3）/ nit 1（N1）；第二轮 M1–M4、S1、S3 关闭，新增 must-fix R2-M1 与 should R2-S1；第三轮 R2-M1/R2-S1 关闭并通过（must-fix 0 / should 1（S2）/ nit 1（N1））；用户裁决修复 S2/N1 后第四轮定向复审 S2/N1 关闭、must-fix 0 / should 1（R4-S1）/ nit 1（R4-N1），无新增阻断。R4-S1（full 私有证据未校验 legacy 字段类型/元素，仅证据自洽缺口，无真实 gate 绕过）与 R4-N1（AGENTS §2 Card 格式人判文案与 §1 表述歧义）经用户 2026-12-30 裁决接受为 R-018 非阻断遗留并发布 v0.17.0（已入 IDEAS）。审查全文见 `git show e1f0ca8d916fc85813c54800f371c94c46332c48:R-018/review.md`（docs-archive 归档）。
+
+### 验证与边界
+
+- 交付 HEAD `795d4e4c8a1d1941e210e929124557cf9f7a252f` 全量 `node tools/gate.mjs` 退出 0：tests 321/321、receipts 173/173、cards 17/17、耗时 610.100s（2026-12-30，日志 `%TEMP%\R-018-795d4e4-gate-lead.txt`）；真实历史 17 个 `R-\d{3}` 需求卡全部在 STATE token 出现，历史 `G0`/`G1`/`G1a` 作为 legacy 兼容。
+- S2 判据改前红/改后绿：`tools/test/gate.test.mjs` 与 `tools/test/evidence.test.mjs` 定向 0/4 → 4/4；真实仓库 `cards: {ok:true,total:17,matched:17,missing:[],invalid:[],legacy:["G0","G1","G1a"]}`。
+- 未验边界：DSH 真机安装/PTC 验收、Review 真机派发、跨平台、异常磁盘/并发/恶意 hooks 等留待后续；私有证据对账只检查本地一致性，不能证明原始执行来源（人判）。
+- 插件例外：`plugin/roadbook-2g/review/review.js` 仅一行 gate 输出正则兼容四行与合法五行，拒绝异常 cards；不改插件其他行为，已由独立审查接受并经用户裁决。
+- 插件/工具包版本保持 `roadbook-2g@0.3.0`，未新增插件行，未修改 DSH 安装文件，不对外分发。
+
+### 归档、清点与结论留存
+
+- 5-1 归档：R-018 定稿需求单/审查单由 `archive.mjs export` 以源 `795d4e4` 追加到 `docs-archive`（Docs-Commit `e1f0ca8d916fc85813c54800f371c94c46332c48`，父 `3a3aaf8129ff3696afbe4ae177022d981f49823e`；review.md 85136 字节、spec.md 10858 字节）。主分支随本发布提交清点删除 `docs/specs/R-018.md`、`docs/reviews/R-018.md`；同批删除未单独发布的 R-017 过程文档 `docs/specs/R-017.md`、`docs/reviews/R-017.md`（原文可在 git 历史 `1d41f19` 查看）。长期结论留在本 CHANGELOG、README、STATE 与 `docs-archive:R-018`。
+- 用卡改变决定（R-018）：gate 需求线对账按批准采用 STATE 完整 token 最小机械口径并处罚异常卡；删除台账保持独立只读不接 gate/release；doctor 仅提示 kill/promote 不自动改想法池；回执证据接入保留默认无证据提交行为与缓存复用；复审发现的 Review 五行回归、`--evidence` 重试、pre 证据生命周期、gitlink 删除、表内缺行等问题均以红绿负控修复，S2/N1 由用户裁决修复后发布。
+- 图示取舍：R-018 需求单不新增图（验收与命令/证据足以判定）；沿用既有 batch/回执数据流说明。
+
+### 回滚
+
+仅在从 `v0.17.0` 创建的干净演练副本中执行 `git revert --no-commit 1d41f19..v0.17.0`，再 `git write-tree` 与 `git rev-parse '1d41f19^{tree}'` 核对；回滚目标是合入 R-018 前的 main `1d41f19`（含 R-017 记录与 R-017/R-018 过程文档，不含本版 R-018 与发布整合）。`docs-archive` 与其历史不由 git revert 删除，归档 R-018 仍可按 tag 查看。发布提交与 tag 注解见 `v0.17.0`。
+
 ## [0.16.0] - 2026-12-28
 
 R-016 修复 DSH `0.4.0-rc.1` Plugins 页中 Preview/Trace 两行显示为 file URL、无本地化标题/描述/图标的问题：统一本地 bundle `roadbook-2g` 保持一个安装入口、七行独立开关与原行 ID，bundle 升至 `0.3.0`；Preview/Trace 行改用 DSH bundle 子插件裸包名 `roadbook-2g-preview`、`roadbook-2g-trace`，由根包 `dependencies` 绑定的两个第一方转发子包解析，`readPluginMeta` 可读取中英 locale 与 SVG 图标，客户端仍加载规范目录的 `preview/client.js` / `trace/client.js`。不改 DSH 安装文件、不新增独立安装入口、不安装第三方依赖、不对外发布插件包、不动 R-015 Sync。

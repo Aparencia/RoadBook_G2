@@ -1,6 +1,6 @@
 # RoadBook 2G
 
-**v0.16.0 · 2026-12-28**　R-016 修复 Plugins 页 Preview/Trace 两行显示为 file URL 的问题：统一本地 bundle `roadbook-2g@0.3.0`（七行独立开关、原行 ID），Preview/Trace 改用 DSH bundle 子插件裸包名并显示中英本地化标题、描述与图标；包含 R-014 统一包、R-012 工具层与 R-013 历史知识/计时配方。插件仅自用，不对外分发。[版本记录与回滚](CHANGELOG.md)
+**v0.17.0 · 2026-12-30**　R-018 流程小项落地并包含 R-017 遗留修复：`gate` 需求线卡片对账（异常卡判红、历史 G 系列兼容）、只读删除台账、`docs doctor` 想法池到期提示、`batch/receipt` Git 私有 Gate 证据对账，以及 R-012/R-013 工具层与知识查询遗留清零。插件仍为本地 bundle `roadbook-2g@0.3.0`（七行独立开关、原行 ID），仅自用不对外分发。[版本记录与回滚](CHANGELOG.md)
 
 ## 这是什么
 
