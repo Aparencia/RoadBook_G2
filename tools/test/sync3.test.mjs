@@ -92,3 +92,75 @@ test('R2-M4 reject nested scalars across responses, events and resumed items',()
     assert.throws(()=>resumed({id,cwd,turns:[{items:[item]}]},source),{code:'UNSUPPORTED_CONTENT'});
   }
 });
+
+test('R3-M1 thread_settings and meta.source shapes fail closed',()=>{
+  const tsBase={
+    model:'gpt-test',model_provider_id:'openai',approval_policy:'on-request',
+    approvals_reviewer:'user',requested_approvals_reviewer:'user',
+    permission_profile:{type:'managed',file_system:{type:'restricted',entries:[
+      {path:{type:'special',value:{kind:'root'}},access:'read'}]},network:'restricted'},
+    active_permission_profile:{id:':read-only'},
+    cwd,
+    runtime_workspace_roots:[cwd],
+    collaboration_mode:{mode:'default',settings:{model:'gpt-test',reasoning_effort:null,developer_instructions:null}},
+    disabled_plugin_ids:[],
+    guardian_retention:{assistant_record_bytes:3600,user_record_bytes:3600},
+  };
+  const withTs=(ts=tsBase,metaExtra={})=>[
+    {type:'session_meta',payload:{id,cwd,source:'vscode',...metaExtra}},
+    {type:'event_msg',payload:{type:'thread_settings_applied',thread_id:id,thread_settings:ts}},
+    ...records.slice(1),
+  ];
+  verify(source,parse(withTs()));
+  for(const key of ['permission_profile','active_permission_profile','runtime_workspace_roots',
+    'collaboration_mode','disabled_plugin_ids','guardian_retention']){
+    const bad=[{attachment:'x'},'x',42,true];
+    if(key==='runtime_workspace_roots') bad.push(['x'],[{}]);
+    else if(key==='disabled_plugin_ids') bad.push(['x',1],[''],[{}]);
+    else bad.push(['x'],{});
+    for(const value of bad){
+      assert.throws(()=>parse(withTs({...tsBase,[key]:value})),{code:'UNSUPPORTED_CONTENT'},
+        key+' '+JSON.stringify(value));
+    }
+  }
+  for(const patch of [
+    {permission_profile:{...tsBase.permission_profile,network:'open'}},
+    {permission_profile:{...tsBase.permission_profile,extra:1}},
+    {permission_profile:{...tsBase.permission_profile,file_system:{type:'restricted',entries:[
+      {path:{type:'special',value:{kind:'root'}},access:'admin'}]}}},
+    {permission_profile:{...tsBase.permission_profile,file_system:{type:'restricted',entries:{}}}},
+    {active_permission_profile:{id:42}},
+    {active_permission_profile:{id:':read-only',extra:1}},
+    {runtime_workspace_roots:[cwd,{}]},
+    {runtime_workspace_roots:cwd},
+    {collaboration_mode:{mode:'other',settings:tsBase.collaboration_mode.settings}},
+    {collaboration_mode:{...tsBase.collaboration_mode,settings:{...tsBase.collaboration_mode.settings,model:42}}},
+    {collaboration_mode:{...tsBase.collaboration_mode,settings:{...tsBase.collaboration_mode.settings,
+      reasoning_effort:{x:1}}}},
+    {collaboration_mode:{...tsBase.collaboration_mode,settings:{...tsBase.collaboration_mode.settings,
+      developer_instructions:{x:1}}}},
+    {disabled_plugin_ids:['a',1]},
+    {guardian_retention:{assistant_record_bytes:3600}},
+    {guardian_retention:{assistant_record_bytes:'3600',user_record_bytes:3600}},
+    {guardian_retention:{assistant_record_bytes:-1,user_record_bytes:0}},
+  ]) assert.throws(()=>parse(withTs({...tsBase,...patch})),{code:'UNSUPPORTED_CONTENT'},JSON.stringify(patch));
+  for(const bad of [false,0,'',null,{},[],'bogus'])
+    assert.throws(()=>parse(withTs(tsBase,{source:bad})),{code:'UNSUPPORTED_CONTENT'},'source '+JSON.stringify(bad));
+  for(const good of ['cli','vscode','exec','appServer','app_server','unknown'])
+    verify(source,parse(withTs(tsBase,{source:good})));
+  for(const phase of ['commentary','final_answer',null]){
+    const rows=structuredClone(records); rows[2].payload.phase=phase;
+    verify(source,parse(rows));
+    const item={type:'agentMessage',text:messages[1][1],phase};
+    verify(source,resumed({id,cwd,turns:[{items:[
+      {type:'userMessage',content:events[0].data.content},item]}]},source));
+  }
+  for(const key of ['thread_settings','permission_profile']){
+    const item={type:'agentMessage',text:'x',[key]:{attachment:'x'}};
+    assert.throws(()=>resumed({id,cwd,turns:[{items:[item]}]},source),{code:'UNSUPPORTED_CONTENT'});
+    const echo={type:'event_msg',payload:{type:'agent_message',message:messages[1][1],[key]:{attachment:'x'}}};
+    assert.throws(()=>parse([records[0],records[2],echo]),{code:'UNSUPPORTED_CONTENT'});
+    const response=structuredClone(records); response[2].payload[key]={attachment:'x'};
+    assert.throws(()=>parse(response),{code:'UNSUPPORTED_CONTENT'});
+  }
+});

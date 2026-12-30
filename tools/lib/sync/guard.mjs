@@ -15,8 +15,13 @@ while ($null -ne ($line=[Console]::ReadLine())) {
   [Console]::WriteLine('closed')
 }`;
 let idle;
-function start() {
-  const exe = path.join(process.env.SystemRoot,'System32/WindowsPowerShell/v1.0/powershell.exe');
+function powershell() {
+  const root = process.env.SystemRoot;
+  check(typeof root === 'string' && root.length > 0 && path.isAbsolute(root) &&
+    !root.includes('\0'),'PROTECTION_UNAVAILABLE');
+  return path.join(root,'System32/WindowsPowerShell/v1.0/powershell.exe');
+}
+function start(exe) {
   const child = spawn(exe,['-NoProfile','-NonInteractive','-Command',program],
     {windowsHide:true,stdio:['pipe','pipe','ignore']});
   child.on('error',()=>{});
@@ -25,7 +30,8 @@ function start() {
 }
 export async function protectedDelete(file, remove) {
   check(process.platform === 'win32','PROTECTION_UNAVAILABLE');
-  const worker = idle ?? start();
+  const exe = powershell();
+  const worker = idle ?? start(exe);
   idle = undefined;
   clearTimeout(worker.timer);
   const {child,lines} = worker;

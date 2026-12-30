@@ -48,6 +48,94 @@ function keys(obj, names) {
     if (['isSeeded','account_scoped'].includes(k)) check(typeof value === 'boolean');
   }
 }
+function fields(obj, names) {
+  check(obj && typeof obj === 'object' && !Array.isArray(obj) &&
+    Object.keys(obj).every(k => names.split(' ').includes(k)));
+  return obj;
+}
+const nonEmptyString = value => typeof value === 'string' && value.length > 0 &&
+  value.isWellFormed() && !value.includes('\0');
+function permissionPath(value) {
+  fields(value, 'type path glob_pattern pattern special value');
+  if (value.type === 'special') {
+    fields(value, 'type value');
+    check('value' in value);
+    fields(value.value, 'kind');
+    check(['root','minimal','tmpdir','slash_tmp'].includes(value.value.kind));
+  } else if (value.type === 'path') {
+    fields(value, 'type path');
+    check(nonEmptyString(value.path));
+  } else if (value.type === 'glob_pattern') {
+    fields(value, 'type pattern');
+    check(nonEmptyString(value.pattern));
+  } else check(false);
+}
+function fileSystemSandboxEntry(entry) {
+  fields(entry, 'path access missing_path_behavior');
+  check('path' in entry && 'access' in entry);
+  permissionPath(entry.path);
+  check(['read','write','deny'].includes(entry.access));
+  // The installed protocol serializes this optional enum, but its values are not
+  // confirmed by local samples. Refuse it instead of silently dropping it.
+  check(!('missing_path_behavior' in entry));
+}
+function managedFileSystem(value) {
+  fields(value, 'type entries glob_scan_max_depth');
+  if (value.type === 'unrestricted') {
+    fields(value, 'type');
+    return;
+  }
+  check(value.type === 'restricted' && Array.isArray(value.entries));
+  for (const entry of value.entries) fileSystemSandboxEntry(entry);
+  if ('glob_scan_max_depth' in value)
+    check(Number.isSafeInteger(value.glob_scan_max_depth) && value.glob_scan_max_depth >= 1);
+}
+function permissionProfile(value) {
+  fields(value, 'type file_system network');
+  if (value.type === 'disabled') {
+    fields(value, 'type');
+    return;
+  }
+  check(value.type === 'managed' && 'file_system' in value && 'network' in value);
+  managedFileSystem(value.file_system);
+  check(['restricted','enabled'].includes(value.network));
+}
+function activePermissionProfile(value) {
+  fields(value, 'id extends');
+  check('id' in value && nonEmptyString(value.id));
+  if ('extends' in value) check(value.extends === null || nonEmptyString(value.extends));
+}
+function collaborationMode(value) {
+  fields(value, 'mode settings');
+  check(['default','plan'].includes(value.mode) && 'settings' in value);
+  fields(value.settings, 'model reasoning_effort developer_instructions');
+  check('model' in value.settings && nonEmptyString(value.settings.model));
+  if ('reasoning_effort' in value.settings)
+    check(value.settings.reasoning_effort === null || nonEmptyString(value.settings.reasoning_effort));
+  if ('developer_instructions' in value.settings)
+    check(value.settings.developer_instructions === null ||
+      (typeof value.settings.developer_instructions === 'string' &&
+       value.settings.developer_instructions.isWellFormed()));
+}
+function guardianRetention(value) {
+  fields(value, 'assistant_record_bytes user_record_bytes');
+  check('assistant_record_bytes' in value && 'user_record_bytes' in value);
+  check([value.assistant_record_bytes,value.user_record_bytes]
+    .every(v => Number.isSafeInteger(v) && v >= 0));
+}
+function threadSettings(value) {
+  if ('permission_profile' in value) permissionProfile(value.permission_profile);
+  if ('active_permission_profile' in value && value.active_permission_profile !== null)
+    activePermissionProfile(value.active_permission_profile);
+  if ('runtime_workspace_roots' in value)
+    check(Array.isArray(value.runtime_workspace_roots) &&
+      value.runtime_workspace_roots.every(root => nonEmptyString(root) && path.isAbsolute(root)));
+  if ('collaboration_mode' in value) collaborationMode(value.collaboration_mode);
+  if ('disabled_plugin_ids' in value)
+    check(Array.isArray(value.disabled_plugin_ids) &&
+      value.disabled_plugin_ids.every(nonEmptyString));
+  if ('guardian_retention' in value) guardianRetention(value.guardian_retention);
+}
 function text(blocks, kind) {
   check(Array.isArray(blocks) && blocks.length);
   return blocks.map(b => {
@@ -117,7 +205,11 @@ export function codexLog(raw) {
   check(head.type === 'session_meta', 'FORMAT_CHANGED');
   const meta = head.payload;
   keys(meta, 'id session_id timestamp cwd account_scoped originator cli_version source model_provider base_instructions history_mode multi_agent_version context_window git');
-  check((!meta.session_id || meta.session_id === meta.id) && (!meta.source || typeof meta.source === 'string'));
+  check(!meta.session_id || meta.session_id === meta.id);
+  // SessionSource strings supported by the installed Codex 0.180 protocol.
+  if ('source' in meta) check(typeof meta.source === 'string' &&
+    ['cli','vscode','exec','appServer','app_server','unknown','memory_consolidation']
+      .includes(meta.source));
   if (meta.base_instructions != null) {
     keys(meta.base_instructions,'text provenance');
     check(typeof meta.base_instructions.text === 'string');
@@ -174,6 +266,7 @@ export function codexLog(raw) {
       case 'thread_settings_applied':
         keys(p, 'type thread_id thread_settings');
         keys(p.thread_settings,'model model_provider_id approval_policy approvals_reviewer requested_approvals_reviewer permission_profile active_permission_profile cwd runtime_workspace_roots collaboration_mode disabled_plugin_ids guardian_retention');
+        threadSettings(p.thread_settings);
         check(p.thread_id === meta.id && p.thread_settings?.cwd === meta.cwd, 'CWD_MISMATCH');
         break;
       default: check(false);

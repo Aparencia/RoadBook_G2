@@ -38,14 +38,22 @@ export function read(file, limit = max) {
   return data;
 }
 
-function matching(root, id, kind, target = false) {
+function matching(root, id, kind, target = false, own = null) {
   const found = [];
   let remaining = 20000;
   function walk(dir, depth) {
     check(depth <= 6, 'LIMIT');
     for (const name of fs.readdirSync(dir)) {
       check(--remaining >= 0, 'LIMIT');
-      const file = safe(path.join(dir,name));
+      const full = path.join(dir,name);
+      if (name.endsWith('.tmp') && fs.lstatSync(full,{throwIfNoEntry:false})?.isFile()) continue;
+      let file;
+      if (own && full === own) {
+        safe(path.dirname(full));
+        const s = fs.lstatSync(full,{throwIfNoEntry:false});
+        check(!s || (!s.isSymbolicLink() && s.isFile()),'UNSAFE_PATH');
+        file = full;
+      } else file = safe(full);
       if (target && kind === 'dsh' && path.basename(dir).toLowerCase() === id) found.push(file);
       else if (stat(file).isDirectory()) walk(file,depth+1);
       else if (kind === 'dsh' ? name === 'session.v4.jsonl.zstd' && path.basename(dir) === id
@@ -72,17 +80,20 @@ export function targetId(direction, sourceId) {
   const s = sha(direction + ':' + sourceId);
   return [s.slice(0,8),s.slice(8,12),'4'+s.slice(13,16),'8'+s.slice(17,20),s.slice(20,32)].join('-');
 }
-function destination(root, direction, id, workspace, time) {
+function destinationPath(root, direction, id, workspace, time) {
   if (direction === 'codex-to-dsh') {
     check(typeof workspace === 'string' && workspace && !/[\\/:*?"<>|\x00-\x1f]|[. ]$/.test(workspace) &&
       !/^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i.test(workspace),'UNSAFE_PATH');
-    return safe(path.join(root,'sessions',workspace,id,'session.v4.jsonl.zstd'));
+    return path.join(root,'sessions',workspace,id,'session.v4.jsonl.zstd');
   }
   check(direction === 'dsh-to-codex','USAGE');
   const date = time.slice(0,10).split('-');
-  return safe(path.join(root,'sessions',...date,'rollout-'+time.slice(0,19).replaceAll(':','-')+'-'+id+'.jsonl'));
+  return path.join(root,'sessions',...date,'rollout-'+time.slice(0,19).replaceAll(':','-')+'-'+id+'.jsonl');
 }
-const backup = (root, run) => safe(path.join(root,state,run,'manifest.json'));
+function destination(root, direction, id, workspace, time) {
+  return safe(destinationPath(root,direction,id,workspace,time));
+}
+const backup = (root, run) => path.join(safe(path.join(root,state,run)),'manifest.json');
 function load(root, run, copy = false) {
   check(typeof run === 'string' && uuid.test(run), 'UNSAFE_PATH');
   const file = backup(root,run) + (copy ? '.recovery' : '');
@@ -93,7 +104,7 @@ function load(root, run, copy = false) {
       [m.digest,m.sourceDigest].every(s => /^[a-f0-9]{64}$/.test(s)) &&
       m.tool === 'sync/1' && m.versions.node && m.versions.dsh && m.versions.codex &&
       typeof m.experimental === 'boolean' && new Date(m.time).toISOString() === m.time);
-    check(m.file === destination(root,m.direction,m.targetId,m.workspace,m.time));
+    check(m.file === destinationPath(root,m.direction,m.targetId,m.workspace,m.time));
     return m;
   } catch (e) {
     if (e.code === 'UNSAFE_PATH') throw e;
@@ -111,6 +122,16 @@ export function plan({ source, direction, target, workspace, versions, experimen
   if (stat(dir)) {
     for (const run of fs.readdirSync(dir)) {
       check(uuid.test(run),'BAD_BACKUP');
+      const manifest = backup(target,run);
+      const runDir = path.join(dir,run);
+      if (!stat(manifest)) {
+        check(stat(runDir)?.isDirectory(),'BAD_BACKUP');
+        const leftovers = fs.readdirSync(runDir);
+        if (leftovers.every(name =>
+          name === 'manifest.json.recovery' || name === 'manifest.json.aborted' ||
+          (name.startsWith('manifest.json.') && name.endsWith('.tmp') &&
+           uuid.test(name.slice('manifest.json.'.length,-4))))) continue;
+      }
       const m = load(target,run);
       if (m.targetId === id) previous.push(m);
     }
@@ -140,10 +161,47 @@ function note(obj,warning,file,error) {
 function recoveryError(error,m,extra,cleanup) {
   const e = Object.assign(new Error('RECOVERY_REQUIRED'),{
     code:'RECOVERY_REQUIRED', primary:error.code ?? 'IO_ERROR', runId:m.runId,
-    manifest:backup(m.target,m.runId),file:m.file,cleanup:error.cleanup ?? [],...extra
+    manifest:path.join(m.target,state,m.runId,'manifest.json'),file:m.file,
+    cleanup:error.cleanup ?? [],...extra
   });
   if (cleanup) e.cleanup.push({code:cleanup.code ?? 'IO_ERROR',file:cleanup.path});
   return e;
+}
+function residualDirectory(object,dir) {
+  if (!stat(dir)?.isDirectory()) return;
+  (object.cleanup ??= []);
+  if (!object.cleanup.some(x => x.file === dir && x.directory))
+    object.cleanup.push({file:dir,code:'DIRECTORY_RETAINED',directory:true});
+}
+function dropPublishedTemps(file) {
+  const dir = safe(path.dirname(file));
+  const current = fs.lstatSync(file,{bigint:true,throwIfNoEntry:false});
+  if (!current?.isFile() || !stat(dir)?.isDirectory()) return [];
+  const prefix = path.basename(file)+'.';
+  const removed = [];
+  for (const name of fs.readdirSync(dir)) {
+    if (!name.startsWith(prefix) || !name.endsWith('.tmp')) continue;
+    if (!uuid.test(name.slice(prefix.length,-4))) continue;
+    const tmp = path.join(dir,name);
+    const s = fs.lstatSync(tmp,{bigint:true,throwIfNoEntry:false});
+    if (!s?.isFile() || s.ino !== current.ino || s.dev !== current.dev) continue;
+    try { fs.unlinkSync(tmp); }
+    catch (e) {
+      if (e && typeof e === 'object') {
+        if (e.path == null) e.path = tmp;
+        if (e.temp == null) e.temp = tmp;
+      }
+      throw e;
+    }
+    removed.push(tmp);
+  }
+  return removed;
+}
+function saveRecovery(recovery,bytes) {
+  if (stat(recovery)) return recovery;
+  try { fs.writeFileSync(recovery,bytes,{flag:'wx',flush:true,mode:0o600}); }
+  catch { /* the recovery error below still reports the remaining paths */ }
+  return stat(recovery) ? recovery : null;
 }
 
 async function locked(root, fn) {
@@ -165,7 +223,7 @@ async function locked(root, fn) {
     }
   }
 }
-function publish(file, bytes, registration) {
+function publish(file, bytes, registration, mapLink = true) {
   let ancestor = path.dirname(safe(file));
   while (!stat(ancestor)) ancestor = path.dirname(ancestor);
   fs.mkdirSync(path.dirname(file),{ recursive: true, mode: 0o700 });
@@ -178,7 +236,7 @@ function publish(file, bytes, registration) {
     check(!stat(safe(file)), 'CONFLICT');
     try { fs.linkSync(tmp,file); }
     catch (e) {
-      if (['EEXIST','EPERM'].includes(e.code)) check(false,'CONFLICT');
+      if (mapLink && ['EEXIST','EPERM'].includes(e.code)) check(false,'CONFLICT');
       throw e;
     }
   } catch (e) {
@@ -235,13 +293,26 @@ export function apply(options, convert) {
             const f = path.join(dir,name);
             return f === file || f === p.temp;
           }),'CONFLICT');
-          if (!temp) check(matching(target,targetId,'dsh',true).length === 1,'CONFLICT');
         }
+        const matches = matching(target,targetId,direction === 'codex-to-dsh' ? 'dsh' : 'codex',true,file);
+        check(matches.length === 1 && matches[0] === file,'CONFLICT');
       } catch (cause) {
         try { await removeManaged(target,runId,registration.identity); }
         catch (err) {
-          throw recoveryError(cause,m,{temp:p.temp,held:err.held,recovery:err.recovery,
-            cleanup:[...(p.cleanup ?? []),...(err.cleanup ?? [])]},err);
+          const cleanup = [...new Map([...(p.cleanup ?? []),...(err.cleanup ?? [])]
+            .map(item => [JSON.stringify(item),item])).values()];
+          if (err.code === 'RECOVERY_REQUIRED') {
+            const combined = recoveryError(cause,m,{
+              temp:p.temp ?? err.temp,held:err.held,recovery:err.recovery,
+              warning:err.warning ?? p.warning,
+              warnings:[...new Set([...(p.warnings ?? []),...(err.warnings ?? [])])],
+              cleanup
+            });
+            combined.primary = cause.code ?? combined.primary;
+            throw combined;
+          }
+          throw recoveryError(cause,m,{temp:p.temp ?? err.temp,held:err.held,recovery:err.recovery,
+            cleanup},{code:err.code ?? 'IO_ERROR',path:err.dest ?? err.path ?? m.file});
         }
         throw cause;
       }
@@ -251,13 +322,16 @@ export function apply(options, convert) {
         try { fs.unlinkSync(manifest); }
         catch (err) {
           const recovery = manifest+'.aborted';
-          const failure = recoveryError(e,m,{recovery,temp:e.temp},err);
+          const failure = recoveryError(e,m,{recovery,temp:e.temp},{
+            code:err.code ?? 'IO_ERROR',path:err.path ?? manifest
+          });
           try { fs.writeFileSync(recovery,sha(read(manifest)),{flag:'wx',flush:true}); }
           catch (cause) { failure.cleanup.push({file:recovery,code:cause.code}); }
           throw failure;
         }
       }
       prune(path.dirname(manifest),target);
+      residualDirectory(e,path.dirname(manifest));
 
       throw e;
     }
@@ -275,8 +349,38 @@ async function removeManaged(target,runId,published) {
     const aborted = safe(manifest+'.aborted');
     if (!stat(manifest) && stat(recovery)) {
       load(target,runId,true);
-      try { publish(manifest,read(recovery,65536)); }
-      catch (err) { throw recoveryError(err,{target,runId},{recovery}); }
+      try {
+        const leftover = publish(manifest,read(recovery,65536),undefined,false);
+        if (leftover) {
+          try { fs.unlinkSync(leftover.tmp); }
+          catch (e) {
+            throw recoveryError(e,{target,runId},{
+              recovery,held:null,temp:leftover.tmp,warning:'TEMP_RETAINED',warnings:['TEMP_RETAINED'],
+              cleanup:[{warning:'TEMP_RETAINED',file:leftover.tmp,code:e.code ?? 'IO_ERROR'}]
+            });
+          }
+        }
+      } catch (err) {
+        if (err.code === 'RECOVERY_REQUIRED') throw err;
+        throw recoveryError(err,{target,runId},{recovery,
+          cleanup:[{code:err.code ?? 'IO_ERROR',file:err.dest ?? err.path ?? manifest}]});
+      }
+    }
+    if (stat(manifest)) {
+      const ms = fs.lstatSync(manifest,{bigint:true,throwIfNoEntry:false});
+      if (ms?.isFile() && ms.nlink > 1) {
+        try { dropPublishedTemps(manifest); }
+        catch (err) {
+          let data;
+          try { data = fs.readFileSync(manifest); } catch { data = undefined; }
+          const kept = saveRecovery(recovery,data) ?? undefined;
+          throw recoveryError(err,{target,runId},{
+            recovery:kept,temp:err.temp ?? err.path,warning:'TEMP_RETAINED',warnings:['TEMP_RETAINED'],
+            cleanup:[...(err.cleanup ?? []),{warning:'TEMP_RETAINED',
+              file:err.temp ?? err.path ?? manifest,code:err.code ?? 'IO_ERROR'}]
+          });
+        }
+      }
     }
     const m = load(target,runId);
     const bytes = read(manifest);
@@ -286,6 +390,18 @@ async function removeManaged(target,runId,published) {
       fs.unlinkSync(aborted);
       prune(path.dirname(manifest),target);
       return {status:'ROLLED_BACK',runId,file:m.file};
+    }
+    const targetStat = fs.lstatSync(m.file,{bigint:true,throwIfNoEntry:false});
+    if (targetStat?.isFile() && targetStat.nlink > 1) {
+      try { dropPublishedTemps(m.file); }
+      catch (err) {
+        const kept = saveRecovery(recovery,bytes) ?? undefined;
+        throw recoveryError(err,m,{
+          recovery:kept,held:null,temp:err.temp ?? err.path,warning:'TEMP_RETAINED',warnings:['TEMP_RETAINED'],
+          cleanup:[...(err.cleanup ?? []),{warning:'TEMP_RETAINED',
+            file:err.temp ?? err.path ?? m.file,code:err.code ?? 'IO_ERROR'}]
+        });
+      }
     }
     const identity = fs.lstatSync(m.file,{bigint:true,throwIfNoEntry:false});
     if (published) check(identity?.ino === published.ino && identity.dev === published.dev,'CONFLICT');
@@ -312,26 +428,31 @@ async function removeManaged(target,runId,published) {
       const failures = [];
       try {
         if (!stat(manifest)) {
-          const leftover = publish(manifest,bytes);
+          const leftover = publish(manifest,bytes,undefined,false);
           if (leftover) throw leftover.error;
         }
-      } catch (e) { failures.push(e); }
+      } catch (e) { failures.push({code:e.code ?? 'IO_ERROR',file:e.dest ?? e.path ?? manifest}); }
       try {
         if (!stat(m.file)) {
           fs.linkSync(safe(held),safe(m.file));
           fs.unlinkSync(held);
         }
-      } catch (e) { failures.push(e); }
+      } catch (e) { failures.push({code:e.code ?? 'IO_ERROR',file:e.dest ?? e.path ?? m.file}); }
       if (!failures.length && stat(recovery)) {
-        try { fs.unlinkSync(recovery); } catch (e) { failures.push(e); }
+        try { fs.unlinkSync(recovery); }
+        catch (e) { failures.push({code:e.code ?? 'IO_ERROR',file:e.path ?? recovery}); }
       }
       if (failures.length) throw recoveryError(error,m,{held,recovery,
-        cleanup:failures.map(e=>({code:e.code ?? 'IO_ERROR',file:e.path}))});
+        cleanup:failures});
       throw error;
     }
     const result = {status:'ROLLED_BACK',runId,file:m.file};
     try { fs.unlinkSync(recovery); }
-    catch (e) { note(result,'RECOVERY_RETAINED',recovery,e); }
+    catch (e) {
+      note(result,'RECOVERY_RETAINED',recovery,e);
+      residualDirectory(result,path.dirname(manifest));
+    }
     prune(path.dirname(manifest),target);
+    residualDirectory(result,path.dirname(manifest));
     return result;
 }

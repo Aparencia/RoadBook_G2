@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { execute, known } from '../sync.mjs';
 import { server, decode } from '../lib/sync/native.mjs';
 import { archive } from '../lib/sync/archive.mjs';
-import { verify } from '../lib/sync/model.mjs';
+import { codexLog, utf8, verify } from '../lib/sync/model.mjs';
 
 test.beforeEach(t=>{
   const home=fs.mkdtempSync(path.join(os.tmpdir(),'r2-home-'));
@@ -156,6 +156,7 @@ test('S4 actual adapter with early completed, rewritten cold home, helper failur
   t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
   const script = [
     "const fs=require('node:fs'), dir=process.env.CODEX_HOME+'/sessions';",
+    "const calls=process.env.CODEX_HOME+'/calls.log';",
     "const id='11111111-1111-4111-8111-111111111111';",
     "function load(){return fs.readFileSync(dir+'/'+fs.readdirSync(dir,{recursive:true}).find(x=>x.endsWith('.jsonl')),'utf8').trim().split('\\n').map(JSON.parse)}",
     "const send=x=>console.log(JSON.stringify(x));",
@@ -169,8 +170,8 @@ test('S4 actual adapter with early completed, rewritten cold home, helper failur
     " const [row]=fs.readFileSync(file,'utf8').trim().split('\\n').map(JSON.parse);",
     " fs.mkdirSync(dir); fs.writeFileSync(dir+'/rollout-'+id+'.jsonl',[{type:'session_meta',payload:{id,cwd:row.cwd}},{type:'response_item',payload:{type:'message',role:'user',content:[{type:'input_text',text:row.message.content[0].text}]}}].map(x=>JSON.stringify(x)).join('\\n'));",
     " result={importId:'job'}; send({method:'externalAgentConfig/import/completed',params:{...result,itemTypeResults:[{failures:[],successes:[{target:id}]}]}});break;}",
-    " case 'thread/list': result={data:[load()[0].payload]}; break;",
-    " case 'thread/resume': {const [a,b]=load(); if(a.payload.id!==q.params.threadId)process.exit(1);",
+    " case 'thread/list': fs.appendFileSync(calls,'thread/list\\n'); result={data:[load()[0].payload]}; break;",
+    " case 'thread/resume': fs.appendFileSync(calls,'thread/resume\\n'); {const [a,b]=load(); if(a.payload.id!==q.params.threadId)process.exit(1);",
     " result={thread:{...a.payload,turns:[{items:[{type:'userMessage',content:[{type:'text',text:b.payload.content[0].text}]}]}]}};break;}",
     " default:process.exit(2); } send({id:q.id,result});});"
   ].join('\n');
@@ -183,6 +184,9 @@ test('S4 actual adapter with early completed, rewritten cold home, helper failur
   verify(source,result.restored);
   assert.equal(result.restored.id,targetId);
   assert.equal(decode({direction:'codex-to-dsh'},result.bytes).id,targetId);
+  for (const dir of [root,path.join(root,'cold')])
+    assert.deepEqual(fs.readFileSync(path.join(dir,'cx','calls.log'),'utf8').trim().split('\n'),
+      ['thread/list','thread/resume']);
   assert.throws(()=>decode({dsh:process.execPath},Buffer.from('bad')),{code:'FORMAT_CHANGED'});
   for (const omitted of ['first','cold']) {
     const dir=path.join(root,omitted+'-case');
@@ -230,5 +234,56 @@ test('R2-M4 plan and apply refuse nested rollout without writes',async t=>{
       '--direction','codex-to-dsh','--session','input'],{inspect:()=>known,decode,workspace:()=> 'w',convert:assert.fail}),
       {code:'UNSUPPORTED_CONTENT'});
     assert.deepEqual(fs.readdirSync(dst,{recursive:true}),[]);
+  }
+});
+
+test('R3-M1 plan and apply refuse malformed thread settings and source',async t=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'rb019-'));
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  const src=path.join(root,'src'), dst=path.join(root,'dst');
+  fs.mkdirSync(src); fs.mkdirSync(dst);
+  const id=randomUUID(), cwd=root;
+  const rows=[
+    {type:'session_meta',payload:{id,cwd,source:'vscode'}},
+    {type:'event_msg',payload:{type:'thread_settings_applied',thread_id:id,thread_settings:{
+      model:'gpt-test',model_provider_id:'openai',approval_policy:'on-request',
+      approvals_reviewer:'user',requested_approvals_reviewer:'user',
+      permission_profile:{type:'managed',file_system:{type:'restricted',entries:[
+        {path:{type:'special',value:{kind:'root'}},access:'read'}]},network:'restricted'},
+      active_permission_profile:{id:':read-only'},cwd,runtime_workspace_roots:[cwd],
+      collaboration_mode:{mode:'default',settings:{model:'gpt-test',reasoning_effort:null,
+        developer_instructions:null}},
+      disabled_plugin_ids:[],guardian_retention:{assistant_record_bytes:3600,user_record_bytes:3600},
+    }}},
+    {type:'response_item',payload:{type:'message',role:'user',
+      content:[{type:'input_text',text:'hello'}]}},
+  ];
+  const host={inspect:()=>known,decode:(_,b)=>codexLog(utf8(b)),workspace:()=> '--test--',
+    convert:assert.fail};
+  const args=(cmd)=>[cmd,'--source-profile',src,'--target-profile',dst,
+    '--direction','codex-to-dsh','--session','input'];
+  fs.writeFileSync(path.join(src,'input'),rows.map(r=>JSON.stringify(r)).join('\n'));
+  const valid=await execute(args('plan'),host);
+  assert.equal(valid.status,'CREATE'); assert.equal(valid.count,1);
+  assert.deepEqual(fs.readdirSync(dst),[]);
+  const cases=[];
+  const ts=rows[1].payload.thread_settings;
+  for(const [field,value] of [['permission_profile',{attachment:'x'}],
+    ['guardian_retention',[1]],['runtime_workspace_roots',{'roots':[cwd]}],
+    ['collaboration_mode',{mode:'default',settings:{model:{x:1}}}]]){
+    const bad=structuredClone(rows);
+    bad[1].payload.thread_settings={...ts,[field]:value};
+    cases.push([field+' '+JSON.stringify(value),bad]);
+  }
+  for(const source of [false,0,'']){
+    const bad=structuredClone(rows); bad[0].payload.source=source;
+    cases.push(['source '+JSON.stringify(source),bad]);
+  }
+  for(const [label,bad] of cases){
+    fs.writeFileSync(path.join(src,'input'),bad.map(r=>JSON.stringify(r)).join('\n'));
+    for(const cmd of ['plan','apply']){
+      await assert.rejects(execute(args(cmd),host),{code:'UNSUPPORTED_CONTENT'},label+' '+cmd);
+      assert.deepEqual(fs.readdirSync(dst),[],label+' '+cmd);
+    }
   }
 });

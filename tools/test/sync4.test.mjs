@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { randomUUID } from 'node:crypto';
-import { apply, plan, rollback, read, locate } from '../lib/sync/store.mjs';
+import { apply, plan, rollback, read, locate, targetId } from '../lib/sync/store.mjs';
+import { protectedDelete } from '../lib/sync/guard.mjs';
 
 function setup(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rb019-'));
@@ -311,4 +312,250 @@ test('R2-M1 new writer is denied during final unlink',async t=>{
   });
   assert.equal((await rollback(target,r.runId)).status,'ROLLED_BACK');
   assert.ok(checked);
+});
+
+for(const when of ['before','after']) test('R3-M2 dsh-to-codex rejects same-ID generation '+when,async t=>{
+  const {target,options,snapshot}=setup(t);
+  const o={...options,direction:'dsh-to-codex'}; delete o.workspace;
+  const id=targetId('dsh-to-codex',options.source.id), link=fs.linkSync;
+  let sibling;
+  t.mock.method(fs,'linkSync',(a,b)=>{
+    if(b.endsWith('.jsonl')){
+      const sib=path.join(path.dirname(b),'rollout-1999-01-01T00-00-00-'+id+'.jsonl');
+      if(when==='before'){ fs.writeFileSync(sib,'third',{flag:'wx'}); sibling=sib; link(a,b); }
+      else { link(a,b); fs.writeFileSync(sib,'third',{flag:'wx'}); sibling=sib; }
+      return;
+    }
+    return link(a,b);
+  });
+  await assert.rejects(apply(o,native),{code:'CONFLICT'});
+  t.mock.restoreAll();
+  assert.ok(sibling && fs.readFileSync(sibling,'utf8')==='third');
+  assert.equal(fs.existsSync(path.join(target,'.roadbook-sync')),false);
+  assert.deepEqual(snapshot().map(([f,b])=>[path.basename(f),Buffer.from(b,'hex').toString()]).sort(),
+    [[path.basename(sibling),'third'],['unrelated','keep']].sort());
+});
+
+async function recoveryOnly(options){
+  const r=await apply(options,native);
+  fs.copyFileSync(r.manifest,r.manifest+'.recovery');
+  fs.unlinkSync(r.manifest);
+  return r;
+}
+test('R3-S1 recovery replay ignores no temp and retries to completion',async t=>{
+  const {target,options,snapshot}=setup(t), before=snapshot();
+  const r=await recoveryOnly(options), unlink=fs.unlinkSync;
+  let tempFault=true;
+  t.mock.method(fs,'unlinkSync',f=>{
+    if(tempFault && f.includes('manifest.json.') && f.endsWith('.tmp')){tempFault=false;denied();}
+    return unlink(f);
+  });
+  const back=await rollback(target,r.runId);
+  t.mock.restoreAll();
+  assert.equal(back.status,'ROLLED_BACK');
+  assert.equal(fs.existsSync(r.file),false);
+  assert.equal(fs.existsSync(path.dirname(r.manifest)),false);
+  assert.deepEqual(snapshot(),before);
+});
+test('R3-S1 recovery replay reports persistent temp residue then succeeds on retry',async t=>{
+  const {target,options}=setup(t);
+  const r=await recoveryOnly(options), unlink=fs.unlinkSync;
+  t.mock.method(fs,'unlinkSync',f=>{
+    if(f.includes('manifest.json.') && f.endsWith('.tmp')) denied();
+    return unlink(f);
+  });
+  let err;
+  await assert.rejects(rollback(target,r.runId),e=>{err=e;return e.code==='RECOVERY_REQUIRED';});
+  assert.equal(err.primary,'EPERM');
+  assert.ok(err.warnings?.includes('TEMP_RETAINED'));
+  assert.ok(typeof err.temp==='string' && err.temp.endsWith('.tmp') && fs.existsSync(err.temp));
+  assert.ok(err.cleanup.some(c=>c.file===err.temp && c.code==='EPERM'));
+  assert.equal(err.manifest,r.manifest);
+  assert.equal(err.recovery,r.manifest+'.recovery');
+  assert.ok('held' in err);
+  t.mock.restoreAll();
+  const back=await rollback(target,r.runId);
+  t.mock.restoreAll();
+  assert.equal(back.status,'ROLLED_BACK');
+  assert.equal(fs.existsSync(path.dirname(r.manifest)),false);
+});
+test('R3-S2 temp cleanup failure plus post-publish conflict compensates',async t=>{
+  const {target,options,snapshot}=setup(t);
+  const link=fs.linkSync, unlink=fs.unlinkSync;
+  let ownFile,sibling,tempFault=true;
+  t.mock.method(fs,'linkSync',(a,b)=>{
+    if(b.endsWith('.zstd')){ ownFile=b; sibling=b.slice(0,-5); fs.writeFileSync(sibling,'third',{flag:'wx'}); }
+    return link(a,b);
+  });
+  t.mock.method(fs,'unlinkSync',f=>{
+    if(tempFault && f.includes('.zstd.') && f.endsWith('.tmp')){tempFault=false;denied();}
+    return unlink(f);
+  });
+  await assert.rejects(apply(options,native),{code:'CONFLICT'});
+  t.mock.restoreAll();
+  assert.ok(ownFile && sibling);
+  assert.equal(fs.readFileSync(sibling,'utf8'),'third');
+  assert.equal(fs.existsSync(ownFile),false);
+  assert.equal(fs.existsSync(path.join(target,'.roadbook-sync')),false);
+  assert.deepEqual(snapshot().map(([f,b])=>[path.basename(f),Buffer.from(b,'hex').toString()]).sort(),
+    [[path.basename(sibling),'third'],['unrelated','keep']].sort());
+});
+test('R3-S2 persistent temp residue reports recovery paths and retry rollback',async t=>{
+  const {target,options,snapshot}=setup(t);
+  const link=fs.linkSync, unlink=fs.unlinkSync;
+  let ownFile,sibling;
+  t.mock.method(fs,'linkSync',(a,b)=>{
+    if(b.endsWith('.zstd')){ ownFile=b; sibling=b.slice(0,-5); fs.writeFileSync(sibling,'third',{flag:'wx'}); }
+    return link(a,b);
+  });
+  t.mock.method(fs,'unlinkSync',f=>{
+    if(f.includes('.zstd.') && f.endsWith('.tmp')) denied();
+    return unlink(f);
+  });
+  let err;
+  await assert.rejects(apply(options,native),e=>{err=e;return e.code==='RECOVERY_REQUIRED';});
+  t.mock.restoreAll();
+  assert.equal(err.primary,'CONFLICT');
+  assert.ok(err.temp && err.temp.endsWith('.tmp') && fs.existsSync(err.temp));
+  assert.ok(err.recovery && fs.existsSync(err.recovery));
+  assert.ok('held' in err);
+  assert.ok(err.cleanup.some(c=>c.file===err.temp && c.code==='EPERM'));
+  assert.equal(fs.readFileSync(sibling,'utf8'),'third');
+  assert.ok(fs.existsSync(ownFile));
+  const back=await rollback(target,err.runId);
+  t.mock.restoreAll();
+  assert.equal(back.status,'ROLLED_BACK');
+  assert.equal(fs.existsSync(ownFile),false);
+  assert.equal(fs.existsSync(path.join(target,'.roadbook-sync')),false);
+  assert.deepEqual(snapshot().map(([f,b])=>[path.basename(f),Buffer.from(b,'hex').toString()]).sort(),
+    [[path.basename(sibling),'third'],['unrelated','keep']].sort());
+});
+test('R3-S3 cleanup lists run directory and plan skips residue',async t=>{
+  const {target,options,snapshot}=setup(t), before=snapshot();
+  const r=await apply(options,native), unlink=fs.unlinkSync;
+  let fault=true;
+  t.mock.method(fs,'unlinkSync',f=>{
+    if(fault && f.endsWith('manifest.json.recovery')){fault=false;denied();}
+    return unlink(f);
+  });
+  const back=await rollback(target,r.runId);
+  t.mock.restoreAll();
+  assert.equal(back.status,'ROLLED_BACK');
+  assert.ok(back.warnings?.includes('RECOVERY_RETAINED'));
+  assert.ok(back.cleanup.some(c=>c.directory && c.file===path.dirname(r.manifest)));
+  const recoveryFile=back.cleanup.find(c=>c.file.endsWith('.recovery')).file;
+  assert.ok(fs.existsSync(recoveryFile));
+  unlink(recoveryFile);
+  assert.deepEqual(snapshot(),before);
+  assert.ok(fs.existsSync(path.dirname(r.manifest)));
+  assert.equal(plan(options).status,'CREATE');
+  fs.rmdirSync(path.dirname(r.manifest));
+  assert.equal(plan(options).status,'CREATE');
+  await assert.rejects(rollback(target,r.runId),{code:'BAD_BACKUP'});
+});
+test('R3-S3 aborted manifest temp lists directory and plan recovers',async t=>{
+  const {target,options}=setup(t), unlink=fs.unlinkSync;
+  let fault=true;
+  t.mock.method(fs,'unlinkSync',f=>{
+    if(fault && f.includes('manifest.json.') && f.endsWith('.tmp')){fault=false;denied();}
+    return unlink(f);
+  });
+  let err;
+  await assert.rejects(apply(options,native),e=>{err=e;return e.code==='TEMP_RETAINED';});
+  t.mock.restoreAll();
+  assert.ok(err.temp && fs.existsSync(err.temp));
+  const dir=path.dirname(err.temp);
+  assert.ok(err.cleanup.some(c=>c.file===err.temp));
+  assert.ok(err.cleanup.some(c=>c.directory && c.file===dir));
+  unlink(err.temp);
+  assert.equal(plan(options).status,'CREATE');
+  fs.rmdirSync(dir);
+  assert.equal(plan(options).status,'CREATE');
+});
+test('R3-N1 missing or invalid SystemRoot yields stable PROTECTION_UNAVAILABLE',async t=>{
+  const {target,options,snapshot}=setup(t);
+  const file=path.join(target,'guard-file'); fs.writeFileSync(file,'guard');
+  const root=process.env.SystemRoot;
+  t.after(()=>{ if(root===undefined) delete process.env.SystemRoot; else process.env.SystemRoot=root; });
+  for(const value of [undefined,'','relative-root']){
+    if(value===undefined) delete process.env.SystemRoot; else process.env.SystemRoot=value;
+    await assert.rejects(protectedDelete(file,()=>fs.unlinkSync(file)),{code:'PROTECTION_UNAVAILABLE'});
+    assert.equal(fs.readFileSync(file,'utf8'),'guard');
+  }
+  const r=await apply(options,native), after=snapshot();
+  delete process.env.SystemRoot;
+  await assert.rejects(rollback(target,r.runId),{code:'PROTECTION_UNAVAILABLE'});
+  assert.equal(fs.readFileSync(r.file,'utf8'),'native');
+  assert.ok(fs.existsSync(r.manifest));
+  assert.deepEqual(snapshot(),after);
+  process.env.SystemRoot=root;
+  assert.equal((await rollback(target,r.runId)).status,'ROLLED_BACK');
+});
+test('R3-N2 manifest restore failure keeps raw EPERM and destination path',async t=>{
+  const {target,options}=setup(t), r=await apply(options,native);
+  const unlink=fs.unlinkSync, link=fs.linkSync;
+  let heldFault=true;
+  t.mock.method(fs,'unlinkSync',f=>{
+    if(heldFault && f.endsWith('.held')){heldFault=false;denied();}
+    return unlink(f);
+  });
+  t.mock.method(fs,'linkSync',(a,b)=>{
+    if(b===r.manifest) throw Object.assign(Error('denied'),{code:'EPERM',path:a,dest:b});
+    return link(a,b);
+  });
+  let err;
+  await assert.rejects(rollback(target,r.runId),e=>{err=e;return e.code==='RECOVERY_REQUIRED';});
+  t.mock.restoreAll();
+  assert.equal(err.primary,'EPERM');
+  assert.ok(err.recovery===r.manifest+'.recovery' && fs.existsSync(err.recovery));
+  assert.ok(err.cleanup.some(c=>c.code==='EPERM' && c.file===r.manifest),JSON.stringify(err.cleanup));
+  assert.equal((await rollback(target,r.runId)).status,'ROLLED_BACK');
+});
+test('R3-N2 recovery manifest replay failure keeps raw EPERM and path',async t=>{
+  const {target,options}=setup(t), r=await recoveryOnly(options);
+  const link=fs.linkSync;
+  t.mock.method(fs,'linkSync',(a,b)=>{
+    if(b===r.manifest) throw Object.assign(Error('denied'),{code:'EPERM',path:a,dest:b});
+    return link(a,b);
+  });
+  let err;
+  await assert.rejects(rollback(target,r.runId),e=>{err=e;return e.code==='RECOVERY_REQUIRED';});
+  t.mock.restoreAll();
+  assert.equal(err.primary,'EPERM');
+  assert.equal(err.manifest,r.manifest);
+  assert.equal(err.recovery,r.manifest+'.recovery');
+  assert.ok(err.cleanup.some(c=>c.code==='EPERM' && c.file===r.manifest),JSON.stringify(err.cleanup));
+  assert.equal(fs.readFileSync(r.file,'utf8'),'native');
+  assert.equal((await rollback(target,r.runId)).status,'ROLLED_BACK');
+});
+test('R3-N4 CLI failure envelope includes warning and note hint',async t=>{
+  const {cli}=await import('../sync.mjs');
+  const {target,root,options}=setup(t);
+  const src=path.join(root,'src'); fs.mkdirSync(src);
+  fs.writeFileSync(path.join(src,'input'),'x');
+  const homes={HOME:root,USERPROFILE:root,DSH_HOME:path.join(root,'dsh'),CODEX_HOME:path.join(root,'cx')};
+  const previous=Object.keys(homes).map(key=>[key,process.env[key]]);
+  Object.assign(process.env,homes);
+  t.mock.method(os,'homedir',()=>root);
+  t.after(()=>{
+    for(const [key,value] of previous){
+      if(value===undefined) delete process.env[key];
+      else process.env[key]=value;
+    }
+  });
+  const host={inspect:()=>options.versions,workspace:()=>options.workspace,decode:()=>options.source,
+    convert:()=>{throw Object.assign(Error('host'),{code:'HOST_PROTOCOL'});}};
+  const unlink=fs.unlinkSync;
+  t.mock.method(fs,'unlinkSync',f=>f.endsWith('.lock')?denied():unlink(f));
+  let result;
+  const code=await cli(['apply','--json','--direction',options.direction,'--source-profile',src,
+    '--target-profile',target,'--session','input','--allow-version'],host,line=>{result=JSON.parse(line);});
+  t.mock.restoreAll();
+  assert.equal(code,1);
+  assert.equal(result.code,'HOST_PROTOCOL');
+  assert.deepEqual(result.warnings,['LOCK_RETAINED']);
+  assert.equal(result.warning,'LOCK_RETAINED');
+  assert.equal(result.hint,'停止后续操作，保全清单和残留文件，人工核查路径及锁归属');
+  assert.ok(result.cleanup.some(c=>c.file===result.lock && c.code==='EPERM'));
+  unlink(result.lock);
 });

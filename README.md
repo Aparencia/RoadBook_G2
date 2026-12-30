@@ -4,7 +4,7 @@
 
 ## R-019 本机实验性 Sync（待人验）
 
-Windows / Node 26，单会话纯文本 DSH v4 ↔ Codex rollout。运行 `node tools/sync.mjs doctor --json` 核对版本与路径，再按[隔离演练、预演和回滚说明](design/sync.md)操作。只创建新会话，已有路径拒绝覆盖。备份记录在目标 `.roadbook-sync` 下。宿主版本漂移默认拒绝。桌面可见性与真实续聊待验，未发布，未接入七行插件。
+Windows / Node 26，单会话纯文本 DSH v4 ↔ Codex rollout。运行 `node tools/sync.mjs doctor --json` 核对版本与路径，再按[隔离演练、预演和回滚说明](design/sync.md)操作。只创建新会话，已有路径拒绝覆盖。无法确认的嵌套内容（含 `thread_settings` 可选字段与 `meta.source` 畸形值）一律拒绝；失败时按 `cleanup` 的 warning、真实路径与目录项核查后再重试。备份记录在目标 `.roadbook-sync` 下。宿主版本漂移默认拒绝。桌面可见性与真实续聊待验，未发布，未接入七行插件。
 
 ## 这是什么
 

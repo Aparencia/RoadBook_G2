@@ -141,10 +141,10 @@ export async function cli(args,host=native,output=console.log) {
       VERIFY_FAILED:'保留源文件，核对冷读角色、正文与目标 ID',
       SOURCE_CHANGED:'关闭源宿主后重新预演'
     };
-    const {primary,cleanup,warnings,lock,temp,recovery,held,manifest,file,runId} = e;
-    print({ok:false,...e.info,code,primary,cleanup,warnings,lock,temp,recovery,held,manifest,file,runId,
+    const {primary,cleanup,warnings,warning,lock,temp,recovery,held,manifest,file,runId,hint} = e;
+    print({ok:false,...e.info,code,primary,cleanup,warnings,warning,lock,temp,recovery,held,manifest,file,runId,
       committed:false,conflict:code === 'CONFLICT',
-      hint:hints[code] ?? '核对宿主退出状态、文件权限与路径，见 design/sync.md'});
+      hint:hint ?? hints[code] ?? '核对宿主退出状态、文件权限与路径，见 design/sync.md'});
     return 1;
   }
 }
