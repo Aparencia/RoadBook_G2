@@ -74,7 +74,7 @@ export async function handoff({ root, card, base, head, enabled, signal, review,
   async function full(sha, clean = true) {
     await guard(sha, clean);
     const output = await (gate ? gate() : node(['tools/gate.mjs']));
-    const m = /^gate · .+ @ ([0-9a-f]{7,40})\r?\n\[绿\] tests (\d+\/\d+)\r?\n\[绿\] receipts (\d+\/\d+)\r?\ngate = 0\r?\n?$/.exec(output);
+    const m = /^gate · .+ @ ([0-9a-f]{7,40})\r?\n\[绿\] tests (\d+\/\d+)\r?\n\[绿\] receipts (\d+\/\d+)\r?\n(?:\[绿\] cards (0|[1-9]\d*)\/\4\r?\n)?gate = 0(?:\r?\n)?$/.exec(output);
     requireThat(m && sha.startsWith(m[1]) && parseInt(m[2]) > 0 && parseInt(m[3]) > 0, 'GATE_FAILED');
     await guard(sha, clean);
     return { command: 'node tools/gate.mjs', output, exit: 0, time: new Date().toISOString(),

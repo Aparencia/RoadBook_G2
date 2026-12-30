@@ -180,3 +180,16 @@ test('DSH 本机会话经工具交接，两次提问之间只派发获批修复�
   assert.deepEqual(events, ['review','ask','repair','review','ask']);
   assert.equal(sh(root,['status','--porcelain']), '');
 });
+
+test('R018fix M1 handoff 只接受合法的五行门禁', async t => {
+  const { run, seen, head } = await fixture(t);
+  const output = cards => 'gate · fixture @ ' + head.slice(0, 7) +
+    '\n[绿] tests 1/1\n[绿] receipts 1/1\n' + cards + '\ngate = 0\n';
+  for (const cards of ['[红] cards 1/1', '[绿] cards 1/2', '[绿] cards x/x', '[绿] cards 1/1\nextra', '']) {
+    await assert.rejects(run({ gate: async () => output(cards) }), /GATE_FAILED/);
+  }
+  assert.deepEqual(seen, []);
+  const result = await run({ gate: async () => output('[绿] cards 17/17'), decide: async () => '暂停' });
+  assert.equal(result.phase, 'waiting');
+  assert.deepEqual(seen, ['review']);
+});
