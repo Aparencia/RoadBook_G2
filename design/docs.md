@@ -145,16 +145,17 @@ target 多无 tag：整合标记改成状态层一行 `整合点: <日期> <一�
 
 ## 10. docs doctor
 
-每批跑一次，只输出四行，红不红都跑：
+只读输出五行，示例
 
 ```
 slots:    7/7 covered, unmatched 2
-triggers: hit 1 2 4 / dead 3 5
+triggers: n/a（无计数）
 ledger:   3 exceptions, 0 dangling
 process:  12 unintegrated, oldest 18d
+ideas: 2 stale, oldest 31d
 ```
 
-`doctor` 自己也是判据，进自证门。
+按工作树 IDEAS.md 表格的日期、想法、状态三列读取。只提示人评估 kill/promote，退出码不随到期数量改变。`ideas.stale` 按原行顺序给出 line（从 1 起）、date、ageDays、summary 和 status。只计状态为 `idea` 且 UTC 日历日差至少 30 天的行，忽略无效日期。文件缺失或没有到期项时数组为空，`ideas.oldestDays` 为 null，文本显示 `ideas: 0 stale, oldest -`。
 
 ## 11. 落地顺序
 

@@ -101,7 +101,7 @@ node tools/archive.mjs verify --tag v0.9.0      # 或 --all
 
 ## 文档体检
 
-`node tools/docs.mjs doctor`：只读四行——槽位覆盖与未归类、触发器（本圈 `n/a`）、台账悬挂、process 积压。`--json` 给同一份数据。
+`node tools/docs.mjs doctor`：只读五行——槽位覆盖与未归类、触发器（本圈 `n/a`）、台账悬挂、process 积压、想法池到期。`IDEAS.md` 中满 30 个 UTC 日仍为 `idea` 的条目提示人评估 kill/promote，不自动改状态。`--json` 给同一份数据。
 
 ## 圈迹
 

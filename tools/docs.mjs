@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // tools/docs.mjs · 文档体检只读面（docs doctor）
-// 设计见 design/docs.md §10。四行输出，红不红都跑；不写盘、不改索引。
+// 设计见 design/docs.md §10。五行输出，红不红都跑；不写盘、不改索引。
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -44,7 +44,7 @@ const ALLOWED_LEDGER_STATES = new Set(['planned', 'deprecated', 'retired']);
 const USAGE = `用法：
   node tools/docs.mjs doctor [--cwd <dir>] [--json]
 
-只读输出四行：slots / triggers / ledger / process。
+只读输出五行：slots / triggers / ledger / process / ideas。
 退出码：0 报告完成；2 环境或用法错误。`;
 
 class UsageError extends Error {}
@@ -152,7 +152,27 @@ function processStats(root, tracked) {
   return { unintegrated: files.length, oldestDays };
 }
 
+export function ideaStats(text, now = Date.now()) {
+  const day = 86_400_000;
+  const today = Math.floor(now / day);
+  const stale = [];
+  let oldestDays = null;
+  for (const [i, row] of text.split(/\r?\n/).entries()) {
+    const [date, summary, status] = row.trim().replace(/^\|/, '').split(/(?<!\\)\|/).map(s => s.trim());
+    if (!summary || status !== 'idea' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+    const stamp = Date.parse(date);
+    // Date.parse 会把 2 月 30 日滚到 3 月。
+    if (!Number.isFinite(stamp) || new Date(stamp).toISOString().slice(0, 10) !== date) continue;
+    const ageDays = today - stamp / day;
+    if (ageDays < 30) continue;
+    stale.push({ line: i + 1, date, ageDays, summary, status });
+    oldestDays = Math.max(oldestDays ?? 0, ageDays);
+  }
+  return { stale, oldestDays };
+}
+
 function doctor(root) {
+  const ideas = path.join(root, 'IDEAS.md');
   const tracked = gitZ(['ls-files', '-z'], { cwd: root }).parts;
   const slots = scanSlots(tracked);
   return {
@@ -160,6 +180,7 @@ function doctor(root) {
     triggers: { status: 'n/a' },
     ledger: ledgerStats(root, new Set(tracked)),
     process: processStats(root, tracked),
+    ideas: ideaStats(fs.existsSync(ideas) ? fs.readFileSync(ideas, 'utf8') : ''),
   };
 }
 
@@ -172,6 +193,7 @@ function human(stats) {
     `triggers: ${triggers}`,
     `ledger:   ${stats.ledger.exceptions} exceptions, ${stats.ledger.dangling} dangling`,
     `process:  ${stats.process.unintegrated} unintegrated, oldest ${oldest}`,
+    `ideas: ${stats.ideas.stale.length} stale, oldest ${stats.ideas.oldestDays === null ? '-' : stats.ideas.oldestDays + 'd'}`,
   ].join('\n');
 }
 

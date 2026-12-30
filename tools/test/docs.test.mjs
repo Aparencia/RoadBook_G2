@@ -1,4 +1,6 @@
 // tools/test/docs.test.mjs · docs doctor 的夹具与只读断言
+import fs from 'node:fs';
+import path from 'node:path';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
@@ -19,7 +21,7 @@ function commitFiles(repo, files, message = 'fixture', date = null) {
   assert.equal(r.status, 0, r.stderr);
 }
 
-test('doctor：七槽位齐，四行输出与 JSON 一致', () => {
+test('doctor：七槽位齐，五行输出与 JSON 一致', () => {
   const repo = makeRepo();
   commitFiles(repo, {
     'AGENTS.md': '# rules\n',
@@ -34,7 +36,8 @@ test('doctor：七槽位齐，四行输出与 JSON 一致', () => {
   const human = runCli(DOCS, ['doctor', '--cwd', repo]);
   assert.equal(human.status, 0, human.stderr);
   const lines = human.stdout.trim().split(/\r?\n/);
-  assert.equal(lines.length, 4);
+  assert.equal(lines.length, 5);
+  assert.equal(lines[4], 'ideas: 0 stale, oldest -');
   assert.match(lines[0], /^slots:\s+7\/7 covered/);
   assert.equal(lines[1], 'triggers: n/a（无计数）');
   assert.match(lines[2], /^ledger:\s+0 exceptions, 0 dangling/);
@@ -43,6 +46,7 @@ test('doctor：七槽位齐，四行输出与 JSON 一致', () => {
   const json = runCli(DOCS, ['doctor', '--cwd', repo, '--json']);
   assert.equal(json.status, 0, json.stderr);
   const payload = JSON.parse(json.stdout);
+  assert.deepEqual(payload.ideas, { stale: [], oldestDays: null });
   assert.equal(payload.slots.covered, 7);
   assert.deepEqual(payload.slots.missing, []);
   assert.deepEqual(payload.slots.unmatched, []);
@@ -141,4 +145,38 @@ test('doctor：只读，跑完工作树不变', () => {
   const r = runCli(DOCS, ['doctor', '--cwd', repo]);
   assert.equal(r.status, 0, r.stderr);
   assert.equal(sh(repo, ['status', '--porcelain']), before);
+});
+
+test('R-018 doctor 只提示 UTC 满 30 天的 idea，忽略坏行', async t => {
+  const repo = makeRepo();
+  t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
+  const rows = [
+    '| 日期 | 想法 | 状态 | 去向 |',
+    '| --- | --- | --- | --- |',
+    '| 2026-03-02 | 29 | idea | |',
+    '| 2026-03-01 | 刚到期 | idea | |',
+    '| 2026-02-30 | 坏日期 | idea | |',
+    '| 2026-02-28 | 更早 | idea | |',
+    ...['active', 'done', 'killed'].map(s => '| 2026-01-01 | 旧 | ' + s + ' | |'),
+    '| broken |',
+  ].join('\n');
+  const { ideaStats } = await import('../docs.mjs');
+  assert.deepEqual(ideaStats(rows, Date.parse('2026-03-31T23:59:59Z')), {
+    oldestDays: 31, stale: [
+      { line: 4, date: '2026-03-01', ageDays: 30, summary: '刚到期', status: 'idea' },
+      { line: 6, date: '2026-02-28', ageDays: 31, summary: '更早', status: 'idea' },
+    ],
+  });
+  const text = '| 2000-01-01 | 提示 | idea | |\n';
+  writeFile(repo, 'IDEAS.md', text);
+  const args = ['doctor', '--cwd', repo];
+  const human = runCli(DOCS, args);
+  const json = runCli(DOCS, [...args, '--json']);
+  assert.equal(human.status, 0);
+  assert.equal(json.status, 0);
+  const { ideas } = JSON.parse(json.stdout);
+  assert.equal(ideas.stale.length, 1);
+  assert.ok(ideas.oldestDays >= 30);
+  assert.equal(human.stdout.trim().split('\n').at(-1), 'ideas: 1 stale, oldest ' + ideas.oldestDays + 'd');
+  assert.equal(fs.readFileSync(path.join(repo, 'IDEAS.md'), 'utf8'), text);
 });
