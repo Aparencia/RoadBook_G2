@@ -155,7 +155,7 @@ process:  12 unintegrated, oldest 18d
 ideas: 2 stale, oldest 31d
 ```
 
-按工作树 IDEAS.md 表格的日期、想法、状态三列读取。只提示人评估 kill/promote，退出码不随到期数量改变。`ideas.stale` 按原行顺序给出 line（从 1 起）、date、ageDays、summary 和 status。只计状态为 `idea` 且 UTC 日历日差至少 30 天的行，忽略无效日期。文件缺失或没有到期项时数组为空，`ideas.oldestDays` 为 null，文本显示 `ideas: 0 stale, oldest -`。
+按工作树 IDEAS.md 表格的日期、想法、状态三列读取。跳过反引号和波浪号围栏、缩进代码。存在表头和分隔行时只读分隔行后的连续表格，无表头时兼容至少三列的行片段。外框竖线可省略，摘要中的转义竖线按原文保留。只提示人评估 kill/promote，退出码不随到期数量改变。`ideas.stale` 按原行顺序给出 line（从 1 起）、date、ageDays、summary 和 status。只计状态为 `idea` 且 UTC 日历日差至少 30 天的行，忽略无效日期。文件缺失或没有到期项时数组为空，`ideas.oldestDays` 为 null，文本显示 `ideas: 0 stale, oldest -`。
 
 ## 11. 落地顺序
 
@@ -179,7 +179,7 @@ G1 只做只读面：派生索引（现算现用，不落库）、`docs doctor`�
 
 ## 14. 删除台账
 
-`tools/deletions.mjs` 对目标（默认 HEAD）可达的标签按 Git 版本号降序取首个完整 `vX.Y.Z`，找不到时退出 2（NO_VERSION_TAG）。显式 --from 优先。按 `git diff --name-status -z --no-renames` 取两端之间的 D 项，改名的原路径也在内。
+`tools/deletions.mjs` 对目标（默认 HEAD）可达的标签按 Git 版本号降序取首个完整 `vX.Y.Z`，找不到时退出 2（NO_VERSION_TAG）。显式 --from 优先。按 `git diff --name-status -z --no-renames --ignore-submodules=none` 取两端之间的 D 项，含被本地配置隐藏的 gitlink 删除，改名的原路径也在内。
 
 工作树 `docs/registry/deletions.jsonl` 缺失或空视为无登记。每个非空行形如 `{"path":"src/old.js","reason":"已迁移","card":"R-018"}`。路径用仓库根相对路径和正斜杠，拒绝空段、点段和上级目录。坏 JSON、缺字段或格式错、非法路径、路径重复分别报 BAD_JSON、BAD_FIELDS、BAD_PATH、DUPLICATE_PATH 并退出 1。
 

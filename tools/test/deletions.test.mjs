@@ -68,3 +68,21 @@ test('deletions 坏行逐项拒绝', async () => {
       [JSON.stringify({ ...row, path }), 'BAD_PATH']),
   ]) assert.throws(() => parseLedger(text), { code, exit: 1 });
 });
+
+test('R018fix M4 gitlink 删除不受 diff.ignoreSubmodules 影响', t => {
+  const root = baseRepo();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const sha = sh(root, ['rev-parse', 'HEAD']).trim();
+  sh(root, ['update-index', '--add', '--cacheinfo', '160000,' + sha + ',module']);
+  sh(root, ['commit', '-qm', 'gitlink']);
+  sh(root, ['update-index', '--force-remove', 'module']);
+  sh(root, ['commit', '-qm', 'remove gitlink']);
+  for (const mode of ['none', 'all']) {
+    sh(root, ['config', 'diff.ignoreSubmodules', mode]);
+    const before = snapshot(root);
+    const result = runCli(scriptPath('deletions.mjs'), ['--cwd', root, '--from', 'HEAD^', '--json']);
+    assert.deepEqual(snapshot(root), before);
+    assert.equal(result.status, 1, mode + ': ' + result.stdout);
+    assert.deepEqual(JSON.parse(result.stdout).unregistered, ['module']);
+  }
+});

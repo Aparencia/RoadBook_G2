@@ -49,7 +49,7 @@ function check({ cwd = process.cwd(), from, to = 'HEAD' }) {
   const target = resolve(to);
   const base = from === undefined ? latest(root, target) : from;
   const source = resolve(from === undefined ? 'refs/tags/' + base : base);
-  const diff = gitZ(['diff', '--name-status', '-z', '--no-renames', source + '..' + target, '--'], { cwd: root });
+  const diff = gitZ(['diff', '--name-status', '-z', '--no-renames', '--ignore-submodules=none', source + '..' + target, '--'], { cwd: root });
   if (diff.code) fail('DIFF_ERROR', diff.err);
   let text = '';
   try { text = fs.readFileSync(path.join(root, ledger), 'utf8'); }

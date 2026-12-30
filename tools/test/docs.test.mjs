@@ -180,3 +180,20 @@ test('R-018 doctor 只提示 UTC 满 30 天的 idea，忽略坏行', async t => 
   assert.equal(human.stdout.trim().split('\n').at(-1), 'ideas: 1 stale, oldest ' + ideas.oldestDays + 'd');
   assert.equal(fs.readFileSync(path.join(repo, 'IDEAS.md'), 'utf8'), text);
 });
+
+test('R018fix S3 识别有无外框的表格，跳过代码与表外示例', async () => {
+  const { ideaStats } = await import('../docs.mjs');
+  const sample = '| 2000-01-01 | 示例 | idea | |';
+  const rows = [
+    '~~~md', sample, '~~~', '````markdown', '```', sample, '````',
+    '    ' + sample, '普通文字 ' + sample, '示例：', sample, '',
+    '日期 | 想法 | 状态 | 去向', '--- | --- | --- | ---',
+    '2026-03-01 | a\\|b | idea | 待定', '',
+    '| 日期 | 想法 | 状态 | 去向 |', '| --- | --- | --- | --- |',
+    '| 2026-02-28 | 合法 | idea | |', '', '正文', sample,
+  ].join('\n');
+  const stats = ideaStats(rows, Date.parse('2026-03-31T00:00:00Z'));
+  assert.deepEqual(stats.stale.map(x => [x.line, x.summary]), [[15, 'a\\|b'], [19, '合法']]);
+  assert.equal(stats.oldestDays, 31);
+  assert.equal(ideaStats('2026-03-01 | 兼容 | idea', Date.parse('2026-03-31')).stale.length, 1);
+});

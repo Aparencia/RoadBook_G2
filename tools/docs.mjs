@@ -152,13 +152,44 @@ function processStats(root, tracked) {
   return { unintegrated: files.length, oldestDays };
 }
 
+// 保留原始行号与转义字符。围栏只能由同字符、至少等长的独立行结束。
+function ideaRows(text) {
+  let fence;
+  const rows = text.split(/\r?\n/).map(row => {
+    if (fence) {
+      if (fence.test(row)) fence = null;
+      return null;
+    }
+    const marker = /^ {0,3}(`{3,}|~{3,})/.exec(row)?.[1];
+    if (marker) {
+      fence = new RegExp('^ {0,3}' + marker[0] + '{' + marker.length + ',}\\s*$');
+      return null;
+    }
+    if (/^(?: {4}| *\t)/.test(row)) return null;
+    const cells = row.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map(s => s.trim());
+    return cells.length >= 3 ? cells : null;
+  });
+  const divider = cells => cells && cells.every(cell => /^:?-+:?$/.test(cell));
+  // 无表头的行片段仍可单独使用。有表头时只读分隔线后的连续表格。
+  const hasHeader = rows.some((cells, i) => divider(cells) && rows[i - 1]);
+  let inTable = false;
+  return rows.map((cells, i) => {
+    if (!cells || divider(cells)) {
+      inTable = !!(cells && rows[i - 1]);
+      return null;
+    }
+    return inTable || !hasHeader ? cells : null;
+  });
+}
+
 export function ideaStats(text, now = Date.now()) {
   const day = 86_400_000;
   const today = Math.floor(now / day);
   const stale = [];
   let oldestDays = null;
-  for (const [i, row] of text.split(/\r?\n/).entries()) {
-    const [date, summary, status] = row.trim().replace(/^\|/, '').split(/(?<!\\)\|/).map(s => s.trim());
+  for (const [i, cells] of ideaRows(text).entries()) {
+    if (!cells) continue;
+    const [date, summary, status] = cells;
     if (!summary || status !== 'idea' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
     const stamp = Date.parse(date);
     // Date.parse 会把 2 月 30 日滚到 3 月。
