@@ -39,7 +39,9 @@ function text(blocks, kind) {
   check(Array.isArray(blocks) && blocks.length);
   return blocks.map(b => {
     keys(b, 'type text text_elements textElements');
-    check(b.type === kind && typeof b.text === 'string' && !b.text_elements?.length && !b.textElements?.length);
+    check(b.type === kind && typeof b.text === 'string');
+    for (const k of ['text_elements','textElements'])
+      check(!(k in b) || (Array.isArray(b[k]) && !b[k].length));
     return b.text;
   }).join('');
 }
@@ -50,23 +52,37 @@ export function dshLog(log) {
   check(meta.version === 4 && Array.isArray(events), 'FORMAT_CHANGED');
   check(!meta.isSeeded && !meta.delegationDepth && inheritedEventCount === 0);
   const messages = [];
+  const lifecycle = events.some(e=>/^(turn|step)\//.test(e.type));
+  let turn = 0, step = 0, lastTurn = 0, lastStep = 0;
   for (const [i,e] of events.entries()) {
     keys(e, 'type data seq time surfaceOp');
     check(e.seq === i && (!('surfaceOp' in e) || e.surfaceOp === 'append'));
     const d = e.data;
     switch (e.type) {
-      case 'turn/start': case 'step/start': case 'step/end':
-        keys(d, 'turn step'); break;
+      case 'turn/start':
+        keys(d,'turn'); check(!turn && d.turn === ++lastTurn);
+        turn = d.turn; lastStep = 0; break;
+      case 'step/start':
+        keys(d,'turn step'); check(turn && !step && d.turn === turn && d.step === ++lastStep);
+        step = d.step; break;
+      case 'step/end':
+        keys(d,'turn step'); check(step && d.turn === turn && d.step === step); step = 0; break;
       case 'turn/end':
-        keys(d, 'turn reason'); check(d.reason?.kind === 'completed'); break;
+        keys(d,'turn reason'); keys(d.reason,'kind');
+        check(turn && lastStep && !step && d.turn === turn && d.reason.kind === 'completed');
+        turn = 0; break;
       case 'session/title':
-        keys(d, 'title messageSeqs source'); break;
+        keys(d,'title messageSeqs source'); keys(d.source,'kind');
+        check(typeof d.title === 'string' && Array.isArray(d.messageSeqs) && d.messageSeqs.every(Number.isInteger)); break;
       case 'system/message':
+        keys(d,'turn step message'); keys(d.message,'id role content source'); keys(d.message.source,'kind');
+        check(step && d.turn === turn && d.step === step && d.message.source.kind === 'system-prompt');
         check(d.message?.role === 'system' && Array.isArray(d.message.content) && !d.message.content.length);
         break;
       case 'assistant/message': case 'user/message': {
+        check(!lifecycle || (step && (!d.message || (d.turn === turn && d.step === step))));
         if (d.message) keys(d, 'turn step message stream');
-        check(!d.stream || (Array.isArray(d.stream) && !d.stream.length));
+        check(!('stream' in d) || (Array.isArray(d.stream) && !d.stream.length));
         const msg = d.message ?? d;
         keys(msg, 'role content id source');
         check(e.type === msg.role + '/message');
@@ -77,6 +93,7 @@ export function dshLog(log) {
       default: check(false);
     }
   }
+  check(!turn && !step);
   return validate({ id: meta.id, cwd: meta.cwd, messages });
 }
 
@@ -88,11 +105,21 @@ export function codexLog(raw) {
   const meta = head.payload;
   keys(meta, 'id session_id timestamp cwd account_scoped originator cli_version source model_provider base_instructions history_mode multi_agent_version context_window git');
   check((!meta.session_id || meta.session_id === meta.id) && (!meta.source || typeof meta.source === 'string'));
+  if (meta.base_instructions != null) {
+    keys(meta.base_instructions,'text provenance');
+    check(typeof meta.base_instructions.text === 'string');
+    if (meta.base_instructions.provenance) keys(meta.base_instructions.provenance,'type model');
+  }
+  if (meta.context_window != null) keys(meta.context_window,'window_id');
+  if (meta.git != null) keys(meta.git,'commit_hash branch repository_url');
   const messages = [], echoes = [];
-  let imported = false;
+  const lifecycle = rows.some(r=>['task_started','task_complete'].includes(r.payload?.type));
+  const seen = new Set();
+  let imported = false, active, first;
   for (const row of rows) {
     keys(row, 'timestamp type payload');
     const p = row.payload;
+    if (lifecycle && (row.type === 'response_item' || ['user_message','agent_message'].includes(p?.type))) check(active);
     if (row.type === 'response_item') {
       keys(p, 'type role content phase id');
       check(p.type === 'message');
@@ -104,26 +131,42 @@ export function codexLog(raw) {
       case 'user_message': case 'agent_message':
         keys(p, 'type message phase memory_citation local_images images local_audio text_elements');
         for (const k of ['images','local_images','local_audio','text_elements'])
-          check(p[k] == null || (Array.isArray(p[k]) && !p[k].length));
+          check(!(k in p) || (Array.isArray(p[k]) && !p[k].length));
         check(!p.memory_citation);
         echoes.push([p.type === 'user_message' ? 'user' : 'assistant', p.message]);
         break;
       case 'task_started':
         keys(p, 'type turn_id started_at model_context_window collaboration_mode_kind');
+        check(!active && typeof p.turn_id === 'string' && p.turn_id && !seen.has(p.turn_id));
+        seen.add(active = p.turn_id);
+        first = messages.length;
         imported ||= /^external-import-turn-\d+$/.test(p.turn_id);
         break;
       case 'task_complete':
         keys(p, 'type turn_id started_at completed_at last_agent_message');
+        check(active && active === p.turn_id && messages.length > first);
+        active = undefined;
         check(p.last_agent_message == null || p.last_agent_message === messages.at(-1)?.[1]);
         break;
-      case 'token_count': keys(p, 'type info rate_limits'); break;
+      case 'token_count':
+        keys(p, 'type info rate_limits');
+        if (p.info) {
+          keys(p.info,'total_token_usage last_token_usage model_context_window');
+          for (const usage of [p.info.total_token_usage,p.info.last_token_usage]) {
+            keys(usage,'input_tokens cached_input_tokens cache_write_input_tokens output_tokens reasoning_output_tokens total_tokens');
+            check(Object.values(usage).every(Number.isSafeInteger));
+          }
+        }
+        check(p.rate_limits == null); break;
       case 'thread_settings_applied':
         keys(p, 'type thread_id thread_settings');
+        keys(p.thread_settings,'model model_provider_id approval_policy approvals_reviewer requested_approvals_reviewer permission_profile active_permission_profile cwd runtime_workspace_roots collaboration_mode disabled_plugin_ids guardian_retention');
         check(p.thread_id === meta.id && p.thread_settings?.cwd === meta.cwd, 'CWD_MISMATCH');
         break;
       default: check(false);
     }
   }
+  check(!active);
   if (imported && echoes.length === messages.length + 1 &&
       isDeepStrictEqual(echoes.at(-1), ['assistant',marker])) echoes.pop();
   check(!echoes.length || isDeepStrictEqual(echoes, messages), 'VERIFY_FAILED');
@@ -134,8 +177,14 @@ export function resumed(thread, expected) {
   check(Array.isArray(thread.turns), 'FORMAT_CHANGED');
   const messages = [];
   for (const turn of thread.turns) {
-    check(Array.isArray(turn.items));
+    keys(turn,'id clientTurnId rootTurnId items itemsView status error startedAt completedAt durationMs');
+    check(Array.isArray(turn.items) && (!('status' in turn) || turn.status === 'completed') &&
+      turn.error == null && turn.rootTurnId == null && (!turn.itemsView || turn.itemsView === 'full'));
     for (const item of turn.items) {
+      const common = 'type id startedAtMs completedAtMs ';
+      keys(item,common + (item.type === 'userMessage' ? 'clientId content' :
+        'text moderation phase memoryCitation delivery questions fileEnvironment'));
+      for (const k of ['moderation','memoryCitation','delivery','questions','fileEnvironment']) check(item[k] == null);
       if (item.type === 'userMessage') messages.push(['user', text(item.content, 'text')]);
       else if (item.type === 'agentMessage') messages.push(['assistant',item.text]);
       else check(false);

@@ -104,7 +104,7 @@ async function cold(info,root,id,source) {
     return restored;
   });
 }
-async function toCodex(info,source,p,root) {
+export async function toCodex(info,source,p,root) {
   const folder = path.join(root,'.claude/projects/roadbook');
   fs.mkdirSync(folder,{recursive:true});
   const sessionId = randomUUID(), cwd = source.cwd;

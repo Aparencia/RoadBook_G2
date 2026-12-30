@@ -10,7 +10,7 @@ import { check, utf8, dshLog } from './model.mjs';
 const base = path.join(path.dirname(process.execPath),'resources/app.asar');
 const entry = name => pathToFileURL(path.join(base,'dsh/node_modules/@deepseek-ai/dsh-'+name,'lib/index.js')).href;
 const storage = entry('session-persistence-jsonl'), importer = entry('deepseek-chat-import');
-const symbols = new Map([[storage,'sessionDir,toHeaderLine,eventLine,compressZstdFrame,SessionLogScanner'],
+const symbols = new Map([[storage,'sessionDir,toHeaderLine,eventLine,compressZstdFrame,SessionLogScanner,scanZstdFrames,assertIndependentHeaderFrame'],
   [importer,'importDeepseekChatExport']]);
 const hook = registerHooks({load(url,ctx,next) {
   const r = next(url,ctx);
@@ -26,14 +26,21 @@ async function run({mode,cwd,id,data}) {
   if (mode === 'inspect') return JSON.parse(fs.readFileSync(path.join(base,'package.json'))).version;
   if (mode === 'workspace') return path.basename(path.dirname(codec.sessionDir(process.cwd(),cwd,id)));
   if (mode === 'read') {
-    const raw = zstdDecompressSync(Buffer.from(data,'base64'),{maxOutputLength:8*1024*1024});
-    utf8(raw);
-    const cut = raw.indexOf(10)+1;
-    check(cut && raw.at(-1) === 10,'FORMAT_CHANGED');
-    const scanner = new codec.SessionLogScanner(raw.subarray(0,cut),'strict');
-    scanner.write(raw.subarray(cut));
+    const compressed = Buffer.from(data,'base64');
+    const {frames,tornStart} = codec.scanZstdFrames(compressed,3);
+    check(tornStart == null && frames.length === 2 && frames[1].end === compressed.length,'FORMAT_CHANGED');
+    const max = 8*1024*1024;
+    const header = zstdDecompressSync(compressed.subarray(0,frames[0].end),{maxOutputLength:max});
+    codec.assertIndependentHeaderFrame(header);
+    const line = JSON.parse(utf8(header));
+    check(line.type === 'session' && line.version === 4 && header.length < max,'FORMAT_CHANGED');
+    const events = zstdDecompressSync(compressed.subarray(frames[1].start),{maxOutputLength:max-header.length});
+    utf8(events);
+    check(events.at(-1) === 10,'FORMAT_CHANGED');
+    const scanner = new codec.SessionLogScanner(header,'strict');
+    scanner.write(events);
     const log = scanner.finish();
-    check(log.committedBytes === raw.length,'FORMAT_CHANGED');
+    check(log.committedBytes === header.length + events.length,'FORMAT_CHANGED');
     return dshLog(log);
   }
   check(mode === 'encode');

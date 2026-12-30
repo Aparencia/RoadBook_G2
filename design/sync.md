@@ -7,12 +7,14 @@
 | 端 | 版本与能力 | 边界 |
 | --- | --- | --- |
 | Node | 26，实测 26.13.0 | 无第三方依赖 |
-| DSH | 预研产品 0.4.0.0，按应用包 0.4.0-rc.1 匹配，Electron 内检查导入器及五个存储符号 | 0.4.1-alpha.1 只做隔离实验。v4 双帧 zstd、严格扫描器，未登记桌面索引 |
+| DSH | 预研产品 0.4.0.0，按应用包 0.4.0-rc.1 匹配，Electron 内检查导入器及七个存储符号（含 scanZstdFrames 和 assertIndependentHeaderFrame） | 0.4.1-alpha.1 只做隔离实验。v4 双帧 zstd、严格扫描器，未登记桌面索引 |
 | Codex | codex-cli 0.180.0-alpha.5.1，诊断检查二进制 RPC 名，apply 实际握手 | 读 session_meta 与 response_item，核对并行 event_msg。仅支持已识别的纯文本 rollout 子集 |
 
-doctor 默认从 ROADBOOK_DSH 或 `D:\Program Files\AICode\DSH\DeepSeek Harness.exe`、ROADBOOK_CODEX 或 PATH / WindowsApps 解析，可传绝对路径 `--dsh`、`--codex`。默认根是 DSH_HOME 和 CODEX_HOME 下的 sessions，未设置则用用户目录下 .dsh 和 .codex。doctor 支持 --dsh-profile / --codex-profile，方向对应的 --source-profile / --target-profile 优先。只报告路径，不枚举默认会话。迁移必须显式给两个已存在、互不嵌套的目录。--allow-version 要求两者都在系统临时目录的 rb019-标识 子目录内，输出和 manifest 标 experimental。不得将真实配置映射进来。
+doctor 默认从 ROADBOOK_DSH 或 `D:\Program Files\AICode\DSH\DeepSeek Harness.exe`、ROADBOOK_CODEX 或 PATH / WindowsApps 解析，可传绝对路径 `--dsh`、`--codex`。默认根是 DSH_HOME 和 CODEX_HOME 下的 sessions，未设置则用用户目录下 .dsh 和 .codex。doctor 支持 --dsh-profile / --codex-profile，方向对应的 --source-profile / --target-profile 优先。只报告路径，不枚举默认会话。迁移必须显式给两个已存在、互不嵌套的目录。--allow-version 要求两者都在系统临时目录的 rb019-标识 子目录内，输出和 manifest 标 experimental。同时拒绝与 DSH_HOME、CODEX_HOME 和默认 .dsh、.codex 相同或互相包含的路径。目录名不能证明隔离，需在独立测试账号确认无活跃宿主及目录映射。doctor 的 rootsConfirmed=false 表示根路径依据配置推算，无法确认桌面后端是 SQLite 还是 JSONL。dshSymbols=loaded 表示已加载函数，codexRpc=static-only 仅确认接口名称存在。实际 RPC 通过下方独立演练验证。
 
-只接受 user / assistant 非空 UTF-8 文本。拒绝额外系统内容、工具、附件、图片、推理、编辑、分支、合并、未知事件、坏编码和不一致的 cwd。最多 1000 条，消息数组 JSON 512 KiB，文件及 v4 解压各 8 MiB，查找限 6 层、20000 项。常规宿主生成的复杂日志很可能被拒绝。预演只验证源格式及目标状态，导入器若改变文本，apply 仍会拒绝。
+doctor 接收版本、程序及 profile 选项和方向，不接收 --session 或 --cwd。plan、apply 必须给方向、源和目标 profile 及会话。rollback 只接受目标 profile、运行号和 --json。源文件在转换期间改变会报 SOURCE_CHANGED，应关闭宿主后重新预演。
+
+只接受 user / assistant 非空 UTF-8 文本。拒绝额外系统内容、工具、附件、图片、推理、编辑、分支、合并、未知事件、坏编码和不一致的 cwd。最多 1000 条，消息数组 JSON 512 KiB，文件及 v4 解压各 8 MiB，查找限 6 层、20000 项。允许仅由元数据与消息构成的简化 rollout，出现 task 事件则要求唯一且配对的开始与完成。DSH 仅收独立单行头帧和一个完整事件帧，含 turn/step 时要求按序配对。常规宿主生成的复杂日志很可能被拒绝。预演只验证源格式及目标状态，导入器若改变文本，apply 仍会拒绝。
 
 ## 一次性离线演练
 
@@ -25,16 +27,16 @@ $rows = node tools/sync-local.mjs --allow-version
 if ($LASTEXITCODE) { throw '停止，保存输出' }
 $rows | Set-Content -Encoding utf8 "$env:TEMP\R019-local.jsonl"
 $root = ($rows[0] | ConvertFrom-Json).root
-$a,$b,$c = $rows[1..3] | ForEach-Object { $_ | ConvertFrom-Json }
+$a,$b,$c = $rows[2,5,8] | ForEach-Object { $_ | ConvertFrom-Json }
 $flags = @('--direction','dsh-to-codex','--session',$a.file,'--source-profile',$a.target,
   '--target-profile',$b.target,'--cwd',"$root\work",'--allow-version','--json')
-node tools/sync.mjs doctor @flags
+node tools/sync.mjs doctor --source-profile $a.target --target-profile $b.target --allow-version --json
 node tools/sync.mjs plan @flags
 node tools/sync.mjs apply @flags
-node tools/sync.mjs rollback --run $c.runId --target-profile $c.target --json
+$rows[-1] | ConvertFrom-Json  # 已执行 rollback，核对 runId 和 ROLLED_BACK
 ```
 
-脚本保留临时目录。首行给出 root 和随机标记，随后三行分别为合成 rollout → dsh、dsh → cx、cx → back。每步先 plan 后 apply，再验证重复 NOOP。上面额外两步预期 NOOP，最后只回滚未使用的 back 副本。反方向换为 codex-to-dsh，源 profile 用 $b.target，会话用 $b.file，目标用 $c.target。--session 接受源内绝对路径、相对路径或 sessions 下唯一 UUID。--cwd 可省略，指定时须与记录一致。默认缩进 JSON，--json 单行。成功退出 0，失败退出 1，查看 code、源目标与 hint。DEPENDENCY_MISSING 检查程序路径，UNSUPPORTED_VERSION 核对矩阵，FORMAT_CHANGED / UNSUPPORTED_CONTENT / VERIFY_FAILED 保留原件停止，LOCKED 先核查是否有活跃进程，CONFLICT / BAD_BACKUP / UNSAFE_PATH 不强行覆盖或删除。
+脚本保留临时目录。首行给出 root 和随机标记，随后三组分别为合成 rollout → dsh、dsh → cx、cx → back。每步先 plan 后 apply，再验证重复 NOOP。上面额外两步预期 NOOP，脚本最后自动回滚未使用的 back 副本并检查会话及清单均已移除。逐步 JSONL 的 exit 表示同进程命令返回状态，另记整个脚本的 $LASTEXITCODE。单独回滚命令为 `node tools/sync.mjs rollback --run <runId> --target-profile <dir> --json`。反方向换为 codex-to-dsh，源 profile 用 $b.target，会话用 $b.file，目标用 $c.target。--session 接受源内绝对路径、相对路径或 sessions 下唯一 UUID。--cwd 可省略，指定时须与记录一致。默认缩进 JSON，--json 单行。成功退出 0，失败退出 1，查看 code、源目标与 hint。DEPENDENCY_MISSING 检查程序路径，UNSUPPORTED_VERSION 核对矩阵，FORMAT_CHANGED / UNSUPPORTED_CONTENT / VERIFY_FAILED 保留原件停止，LOCKED 先核查是否有活跃进程，CONFLICT / BAD_BACKUP / UNSAFE_PATH 不强行覆盖或删除。
 
 ## 文件与恢复
 
@@ -51,3 +53,7 @@ plan 返回候选路径、角色、逐条 SHA-256、源摘要和写入列表。r
 1. 经人同意在独立 Windows 测试账号或虚拟机执行上述演练，保存版本、命令、退出码和日志。确认宿主均已退出，测试账号无真实聊天。仅在可确认 profile 隔离时继续。
 2. 在同一 PowerShell 设置 `$env:DSH_HOME=$a.target`、`$env:CODEX_HOME=$b.target`，执行 `& $a.dsh`，在 DSH 打开 $root\work。另在相同环境执行 `& $b.codex resume $b.targetId -C "$root\work"`，并检查 Codex 会话列表。两端各应只有一条对应会话，核对四条内容、随机标记、代码块、工作目录。不得用手补注册掩盖不可见。
 3. 仅由人开启测试账号的真实续聊，分别问“我让你记住的标记是什么？”，确认两端收到正确回复。退出并重开两端，再核对可见性、回复和 cwd。续聊后文件已变，回滚应拒绝，恢复演练使用上面未续聊的 back。任一端不可见、无法续聊或原数据受损即停止并记未通过，留存脱敏证据，不合并发布。
+
+
+
+每端分别留一条验收记录，包含时间、账号隔离方式、版本、实际配置或宿主日志显示的存储根与后端、cwd、targetId、列表匹配数、问答原文、重启后匹配数及截图路径。先核对宿主诊断或日志中的实际路径与候选目录一致，再查列表中对应 ID 恰为一条。无法核实即记未确认并停止。附演练 JSONL、进程退出码、重复 apply 前后 ID 和数量、独立 back 副本 runId、回滚前后文件与清单存在性。证据留本机，分享前脱敏。

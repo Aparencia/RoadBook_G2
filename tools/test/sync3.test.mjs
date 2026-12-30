@@ -45,3 +45,33 @@ test('Sync · unsupported content, ancestry, bad bytes, cwd and bounds fail clos
   assert.throws(() => validate({ ...source, cwd: '' }), { code: 'CWD_MISMATCH' });
   assert.throws(() => validate({ ...source, messages: Array(1001).fill(messages[0]) }), { code: 'LIMIT' });
 });
+
+
+test('M6 malformed text elements',()=>{
+  for (const field of ['textElements','text_elements']) for (const v of [{attachment:'x'},null,1,['x']]) {
+    const copy = structuredClone(records);
+    copy[1].payload.content[0][field]=v;
+    assert.throws(()=>parse(copy),{code:'UNSUPPORTED_CONTENT'});
+  }
+});
+test('S3 task lifecycle and nested resume',()=>{
+  const task = type=>({type:'event_msg',payload:{type,turn_id:'one'}});
+  const start = task('task_started'), end = task('task_complete');
+  const rows = [records[0],start,...records.slice(1)];
+  verify(source,parse([...rows,end]));
+  for(const bad of [rows,[...rows,end,end],[...rows,start,end]])
+    assert.throws(()=>parse(bad),{code:'UNSUPPORTED_CONTENT'});
+  const item = {type:'agentMessage',text:'<EXTERNAL SESSION IMPORTED>'};
+  const expected = {...source,messages:[['assistant',item.text]]};
+  verify(expected,resumed({id,cwd,turns:[{items:[item]}]},expected));
+  for(const extra of [{parents:[1,2]},{attachment:{}},{memoryCitation:{}}])
+    assert.throws(()=>resumed({id,cwd,turns:[{items:[{...item,...extra}]}]},expected),{code:'UNSUPPORTED_CONTENT'});
+});
+test('S3 DSH lifecycle and nested reason',()=>{
+  const log = reason=>({...dsh,events:[{type:'turn/start',data:{turn:1}}, {type:'step/start',data:{turn:1,step:1}},
+    ...events,{type:'step/end',data:{turn:1,step:1}},{type:'turn/end',data:{turn:1,reason}}].map((e,seq)=>({...e,seq}))});
+  const good = log({kind:'completed'});
+  verify(source,dshLog(good));
+  for(const bad of [log({kind:'completed',parents:[1,2]}),{...good,events:good.events.slice(0,-1)}])
+    assert.throws(()=>dshLog(bad),{code:'UNSUPPORTED_CONTENT'});
+});

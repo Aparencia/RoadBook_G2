@@ -24,7 +24,10 @@ function findCodex() {
 }
 function isolated(dir) {
   const rel = path.relative(os.tmpdir(),dir);
-  return !path.isAbsolute(rel) && /^rb019-[\w-]+[\\/].+/.test(rel);
+  const active = [env.DSH_HOME,env.CODEX_HOME,...[os.homedir(),env.HOME,env.USERPROFILE]
+    .filter(Boolean).flatMap(home=>['.dsh','.codex'].map(n=>path.join(home,n)))].filter(Boolean);
+  const outside = (a,b) => path.isAbsolute(path.relative(a,b)) || path.relative(a,b).startsWith('..'+path.sep);
+  return active.every(home=>outside(home,dir) && outside(dir,home)) && !path.isAbsolute(rel) && /^rb019-[\w-]+[\\/].+/.test(rel);
 }
 export async function execute(argv, host = native) {
   const info = { known, directions, experimental:false, node: process.version };
@@ -32,6 +35,10 @@ export async function execute(argv, host = native) {
     const { values:v, positionals:[cmd,run,...rest] } = parseArgs({ args:argv, options, allowPositionals:true });
     check(!rest.length && ['doctor','plan','apply','rollback'].includes(cmd) &&
       (!run || (cmd === 'rollback' && !v.run)) && Object.values(v).every(x => x !== ''),'USAGE');
+    const allowed = cmd === 'rollback' ? ['json','run','target-profile'] :
+      ['json','dsh','codex','allow-version','direction','source-profile','target-profile',
+        ...(cmd === 'doctor' ? ['dsh-profile','codex-profile'] : ['session','cwd'])];
+    check(Object.keys(v).every(k=>allowed.includes(k)),'USAGE');
     const direction = v.direction ?? directions[0];
     check(directions.includes(direction),'USAGE');
     const forward = direction === directions[0];
@@ -52,9 +59,12 @@ export async function execute(argv, host = native) {
       profile(src); profile(target);
       info.experimental = true;
     }
+    Object.assign(info,{rootsConfirmed:false,rootsSource:'profile + sessions (inferred)',
+      codexRpc:'static-only',dshBackend:'unconfirmed',probe:'node tools/sync-local.mjs --local'});
     info.versions = host.inspect(info);
     check(Object.keys(known).every(k => typeof info.versions?.[k] === 'string' &&
       info.versions[k].trim()),'FORMAT_CHANGED');
+    info.dshSymbols = 'loaded';
     info.formats = ['DSH v4 strict','Codex rollout','externalAgentConfig/detect+import','thread/list+resume'];
     check(info.experimental || Object.keys(known).every(k => known[k] === info.versions[k]),'UNSUPPORTED_VERSION');
     if (cmd === 'doctor') return info;
@@ -94,8 +104,25 @@ if (import.meta.main) {
   try { print({ok:true,...await execute(args)}); }
   catch (e) {
     const code = e.code?.startsWith('ERR_PARSE_ARGS') ? 'USAGE' : e.code ?? 'FORMAT_CHANGED';
+    const hints = {
+      USAGE:'检查子命令参数，迁移须指定 --direction --session --source-profile --target-profile，回滚只接收运行号、目标和 --json',
+      DEPENDENCY_MISSING:'用 --dsh 和 --codex 指定可信程序绝对路径',
+      UNSUPPORTED_VERSION:'核对 known 版本，仅在一次性测试目录尝试 --allow-version',
+      ISOLATION_REQUIRED:'使用独立于当前配置的临时 rb019-*/src 与 dst',
+      CONFLICT:'保留目标、清单及 .held，核查并发变动，不覆盖',
+      RECOVERY_REQUIRED:'保全 .held 和清单，检查原路径及权限后人工恢复',
+      BAD_BACKUP:'停止回滚并核对原始清单',
+      LOCKED:'核查持锁进程，禁止抢锁',
+      UNSAFE_PATH:'使用无链接的本机独立目录和源内文件',
+      FORMAT_CHANGED:'检查宿主内部符号、原生格式与独立头帧',
+      UNSUPPORTED_CONTENT:'只选择完整且无工具或附件的纯文本会话',
+      CWD_MISMATCH:'核对会话记录与本机工作目录',
+      LIMIT:'选择较短的会话，不截断',
+      VERIFY_FAILED:'保留源文件，核对冷读角色、正文与目标 ID',
+      SOURCE_CHANGED:'关闭源宿主后重新预演'
+    };
     print({ok:false,...e.info,code,conflict:code === 'CONFLICT',
-      hint:'检查 --dsh / --codex、版本、隔离 profile、会话类型和 cwd，见 design/sync.md'});
+      hint:hints[code] ?? '核对宿主退出状态、文件权限与路径，见 design/sync.md'});
     process.exitCode = 1;
   }
 }
