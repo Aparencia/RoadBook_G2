@@ -95,6 +95,10 @@ node tools/archive.mjs verify --tag v0.9.0      # 或 --all
 
 归档文件按源 blob 原字节保存与校验；`archive verify --all` 要求归档非空、版本唯一且每个版本 tag 都有对应记录；归档记录目录/根树的模式与杂项也会核对。bundle 检查在空的隔离对象库中 `verify`/`unbundle`，带 prerequisite 的 thin bundle 不会借源仓库对象误绿。
 
+## 删除台账
+
+`node tools/deletions.mjs [check] [--from <rev>] [--to <rev>] [--cwd <dir>] [--json]` 只读列出删除。默认从 HEAD 可达的最高版本标签查到 HEAD。未登记的非允许项或坏台账退出 1，无版本标签时用 `--from` 指定基线。台账格式见 [文档设计](design/docs.md)，不接入 gate 或 release check。
+
 ## 文档体检
 
 `node tools/docs.mjs doctor`：只读四行——槽位覆盖与未归类、触发器（本圈 `n/a`）、台账悬挂、process 积压。`--json` 给同一份数据。

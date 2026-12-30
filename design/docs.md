@@ -175,3 +175,11 @@ G1 只做只读面：派生索引（现算现用，不落库）、`docs doctor`�
 ## 13. 明确不做
 
 不做 include / 模板生成正文；不做 GUI / 常驻进程 / 数据库；不自动整合；不自动放宽阈值；不自动改槽位；不把索引当事实源——索引永远可重建。
+
+## 14. 删除台账
+
+`tools/deletions.mjs` 对目标（默认 HEAD）可达的标签按 Git 版本号降序取首个完整 `vX.Y.Z`，找不到时退出 2（NO_VERSION_TAG）。显式 --from 优先。按 `git diff --name-status -z --no-renames` 取两端之间的 D 项，改名的原路径也在内。
+
+工作树 `docs/registry/deletions.jsonl` 缺失或空视为无登记。每个非空行形如 `{"path":"src/old.js","reason":"已迁移","card":"R-018"}`。路径用仓库根相对路径和正斜杠，拒绝空段、点段和上级目录。坏 JSON、缺字段或格式错、非法路径、路径重复分别报 BAD_JSON、BAD_FIELDS、BAD_PATH、DUPLICATE_PATH 并退出 1。
+
+报告 all 为全部删除，allowed 为 docs 下 specs、reviews、handoffs 的 R-三位数字.md 及 reviews 的同号附加稿（减号后接一个或多个 ASCII 字母、数字、点、下划线或减号）。registered 列命中台账的删除，可与 allowed 重合。两者都未命中的列入 unregistered，有则退出 1，否则退出 0。此检查独立运行，不写台账，不影响发布检查。
