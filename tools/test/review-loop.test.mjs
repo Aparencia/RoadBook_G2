@@ -8,7 +8,7 @@ async function fixture(t) {
   const { handoff } = await import('../../plugin/roadbook-2g/review/review.js');
   const root = makeRepo();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  for (const file of ['verify.mjs','receipt.mjs','stage.mjs','commit.mjs','lib/commit.mjs','lib/stage.mjs','lib/git.mjs','lib/receipts.mjs']) {
+  for (const file of ['verify.mjs','receipt.mjs','stage.mjs','commit.mjs','lib/commit.mjs','lib/audit.mjs','lib/batch.mjs','lib/stage.mjs','lib/git.mjs','lib/receipts.mjs']) {
     writeFile(root, 'tools/' + file, fs.readFileSync(scriptPath(file)));
   }
   writeFile(root, 'AGENTS.md');

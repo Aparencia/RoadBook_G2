@@ -10,11 +10,12 @@ import { commitBatch, validateFields } from './lib/commit.mjs';
 const USAGE = `用法：
   node tools/commit.mjs --expect-tree <oid> --card <c> --batch <b> --type <t>
                         --scope <s> --summary <s> --gate <k=v;k=v>
-                        [--body-file <f>] [--json] [--cwd <dir>]
+                        [--body-file <f>] [--evidence <file|->] [--json] [--cwd <dir>]
 
   --expect-tree  stage 输出的树哈希（40 位）：把"比对过的那份内容"绑进提交
   --type         feat|fix|docs|chore|style|refactor|test
   --gate         门禁摘要，如 check=0;route=0；值不超 160 字符
+  --evidence     提交前核对完整 gate JSON 证据（- 读标准输入）
   --body-file    正文文件（逐字进消息，不拼 trailer）
 
 退出码：0 成功或幂等；1 判据不符；2 环境或用法错误。`;
@@ -110,7 +111,16 @@ export function main(argv) {
     return;
   }
 
-  const result = commitBatch(root, fields, opts['expect-tree']);
+  let evidence;
+  if (opts.evidence !== undefined) {
+    try {
+      evidence = JSON.parse(fs.readFileSync(opts.evidence === '-' ? 0 : opts.evidence, 'utf8'));
+    } catch (err) {
+      fail(err.code === 'ENOENT' ? 'EVIDENCE_MISSING' : 'EVIDENCE_INVALID', err.message, { json: opts.json });
+      return;
+    }
+  }
+  const result = commitBatch(root, fields, opts['expect-tree'], evidence);
 
   if (!result.ok) {
     fail(result.code, result.detail ?? '提交失败', {

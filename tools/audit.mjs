@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // 核对给定原文与回执是否一致，不追认原文来源，不以今天的读数代替旧数据。
+import { differences as compare } from './lib/audit.mjs';
 import fs from 'node:fs';
 import { git, messageOf, parentsOf, parseTrailers, repoRoot, resolveCommit } from './lib/git.mjs';
 
@@ -10,15 +11,9 @@ function check(root, rev, evidence) {
   const tree = git(['rev-parse', head + '^{tree}'], { cwd: root });
   const gates = parseTrailers(root, messageOf(root, head)).filter(t => t.key === 'Roadbook-Gate');
   const unknown = { state: 'unknown', head };
-  if (parents?.length !== 1 || tree.code || gates.length !== 1 || !evidence?.parent ||
-      !evidence.tree || typeof evidence.output !== 'string' || !Number.isInteger(evidence.exit)) return unknown;
-  const output = /^gate · .+ @ ([a-f0-9]{7,40})\r?\n\[绿\] tests (\d+\/\d+)\r?\n\[绿\] receipts (\d+\/\d+)\r?\ngate = 0\r?\n?$/.exec(evidence.output);
-  if (!output || !/^gate=0;tests=\d+\/\d+;receipts=\d+\/\d+$/.test(gates[0].value)) return unknown;
-  const expected = 'gate=0;tests=' + output[2] + ';receipts=' + output[3];
-  const differences = [];
-  if (evidence.parent !== parents[0] || !parents[0].startsWith(output[1])) differences.push('parent');
-  if (evidence.tree !== tree.out.trim()) differences.push('tree');
-  if (evidence.exit !== 0 || expected !== gates[0].value) differences.push('gate');
+  if (parents?.length !== 1 || tree.code || gates.length !== 1) return unknown;
+  const differences = compare(evidence, parents[0], tree.out.trim(), gates[0].value);
+  if (!differences) return unknown;
   return { state: differences.length ? 'mismatch' : 'match', head, differences };
 }
 

@@ -64,6 +64,8 @@ node tools/receipt.mjs commit --expect-tree <stage 输出的树> --card R-001 --
 node tools/receipt.mjs show --rev HEAD
 ```
 
+建设中间批使用 [batch pre/post](design/batch.md)。pre 成功后把 `receipt` 原样传给 commit 的 `--gate`，post 必须找到并核对本工作树 Git 目录中的私有证据。full 批可另传 `--evidence <pre 输出的 evidence 路径>` 在提交前校验。手工完整 gate 也可提供 [JSON 证据](design/residual.md)（文件或 `-` 读 stdin），省略时保持原行为。对账只能检查数据一致性。
+
 自检：`node --test tools/test/`（含负控，数量以实际输出为准）。
 
 ## 分段计时账本（R-011）

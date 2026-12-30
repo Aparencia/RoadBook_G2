@@ -47,7 +47,7 @@ test('证据限时、校验完整性，绑定父提交、树、环境、分支�
 function fixture(t) {
   const root = makeRepo();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  for (const file of ['batch.mjs', 'gate.mjs', 'verify.mjs', 'lib/git.mjs', 'lib/batch.mjs', 'lib/receipts.mjs']) {
+  for (const file of ['batch.mjs', 'gate.mjs', 'verify.mjs', 'lib/git.mjs', 'lib/batch.mjs', 'lib/audit.mjs', 'lib/receipts.mjs']) {
     writeFile(root, 'tools/' + file, fs.readFileSync(scriptPath(file)));
   }
   writeFile(root, 'tools/test/sentinel.test.mjs', "throw new Error('full suite ran');\n");
@@ -56,6 +56,7 @@ function fixture(t) {
       "import test from 'node:test'; import fs from 'node:fs';\n" +
       "test('isolated', () => { if (fs.existsSync('.git/fail')) throw Error('ran'); });\n");
   }
+  writeFile(root, 'STATE.md', 'R-014\n');
   let batch = 0;
   function commit(gate) {
     const result = commitBatch(root, { card: 'R-014', batch: 'R-014.' + ++batch,

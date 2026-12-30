@@ -13,6 +13,7 @@ import {
   shortSha,
 } from './git.mjs';
 import { MAX_VALUE, RECEIPT_KEYS, scopeSha } from './receipts.mjs';
+import { differences } from './audit.mjs';
 import { stagedChanges } from './stage.mjs';
 
 export const TYPES = ['feat', 'fix', 'docs', 'chore', 'style', 'refactor', 'test'];
@@ -67,7 +68,7 @@ function treeOfRev(root, rev) {
  * 提交一批。返回 { ok, code, commit?, tree?, receipt?, problems? }
  * expectTree 必须来自 stage 的输出：它把"比对过的那份内容"绑进提交。
  */
-export function commitBatch(root, fields, expectTree) {
+export function commitBatch(root, fields, expectTree, evidence) {
   if (!/^[0-9a-f]{40}$/.test(expectTree ?? '')) {
     return { ok: false, code: 'INVALID_TREE', detail: '--expect-tree 必须是 40 位小写十六进制树哈希' };
   }
@@ -75,6 +76,11 @@ export function commitBatch(root, fields, expectTree) {
   const head = resolveCommit(root, 'HEAD');
   const headTree = head ? treeOfRev(root, head) : null;
   const tree = git(['write-tree'], { cwd: root }).out.trim();
+
+  if (evidence !== undefined && (tree !== expectTree ||
+      differences(evidence, head, tree, fields.gate)?.length !== 0)) {
+    return { ok: false, code: 'EVIDENCE_MISMATCH', detail: '证据与父提交、暂存树或门禁读数不符' };
+  }
 
   // 幂等：HEAD 已是同一 Card+Batch
   if (head) {

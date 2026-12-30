@@ -4,9 +4,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { absoluteGitDir, git, gitBuffer, messageOf, parseTrailers, repoRoot } from './lib/git.mjs';
+import { absoluteGitDir, git, gitBuffer, messageOf, parseTrailers, repoRoot, shortSha } from './lib/git.mjs';
 import { accepts, classify, digest, seal } from './lib/batch.mjs';
-import { runReceipts, runTests } from './gate.mjs';
+import { batchReceipt, differences, gateText } from './lib/audit.mjs';
+import { checkCards, runReceipts, runTests } from './gate.mjs';
 
 const started = performance.now();
 const elapsed = since => Math.round(performance.now() - since);
@@ -30,8 +31,10 @@ function snapshot() {
     '--ignore-submodules=none').split('\0').filter(Boolean);
   if (status.some(line => !pre || line[1] !== ' ' || line[0] === 'U')) stop('DIRTY');
   const [head, ...parents] = read('rev-list', '-1', '--parents', 'HEAD').trim().split(' ');
-  const tree = read('write-tree').trim();
-  if (!pre && tree !== read('rev-parse', head + '^{tree}').trim()) stop('DIRTY');
+  // post 的 status 已排除索引变化，读提交树，避免 write-tree 刷新索引。
+  const tree = pre ? read('write-tree').trim() : read('rev-parse', head + '^{tree}').trim();
+  if (!pre && git(['diff-index', '--cached', '--quiet', '--ignore-submodules=none', head, '--'],
+    { cwd: root }).code !== 0) stop('DIRTY');
   const branch = read('rev-parse', '--symbolic-full-name', 'HEAD').trim();
   return { head, parents, tree, branch };
 }
@@ -102,29 +105,47 @@ function verify() {
   let scope = plan.scope;
   let reused = false;
   let record;
-  if (!pre && scope !== 'full') {
-    record = readCache(file);
+  const evidence = path.join(dir, 'roadbook-2g', 'audit', tree + '.json');
+  if (pre) {
+    // 同树重试不得沿用上次成功的证据。
+    fs.rmSync(evidence, { force: true });
+  } else {
+    if (!fs.existsSync(evidence)) stop('EVIDENCE_MISSING', evidence);
+    const audit = readCache(evidence);
     const gates = parseTrailers(root, messageOf(root, head)).filter(t => t.key === 'Roadbook-Gate');
-    if (gates.length !== 1 || !accepts(record, binding, gates[0].value)) scope = 'full';
-    else reused = plan.reusable;
+    if (gates.length !== 1 || differences(audit, base, tree, gates[0].value, scope)?.length !== 0 ||
+        (scope === 'docs' && audit.checks.documents !== changes.length)) stop('EVIDENCE_MISMATCH', evidence);
+    if (scope !== 'full') {
+      record = readCache(file);
+      if (!accepts(record, binding, gates[0].value) || digest(record.checks) !== digest(audit.checks)) scope = 'full';
+      else reused = plan.reusable;
+    }
   }
 
   const checkStart = performance.now();
   const checks = reused ? record.checks : execute(scope, binding);
   const checksMs = elapsed(checkStart);
   const receiptStart = performance.now();
-  const receipts = runReceipts(root, head);
+  const ids = new Set();
+  const receipts = runReceipts(root, head, ids);
+  const cards = scope === 'full' ? checkCards(root, ids) : null;
   const receiptsMs = elapsed(receiptStart);
   if (digest(before) !== digest(snapshot())) stop('SNAPSHOT_CHANGED');
-  const ok = checks.ok && receipts.ok && receipts.total > 0;
-  const counts = scope === 'docs' ? 'documents=' + checks.documents + ';tests=none'
-    : 'tests=' + checks.passed + '/' + checks.total;
-  const receipt = ok && pre ? 'batch=' + scope + ';' + counts +
-    ';receipts=' + receipts.okCount + '/' + receipts.total : null;
-  if (receipt && scope !== 'full') publish(file, seal({ binding, checks, receipt, time: Date.now() }));
+  const ok = checks.ok && receipts.ok && receipts.total > 0 && (!cards || cards.ok);
+  const receipt = ok && pre ? batchReceipt(scope, checks, receipts) : null;
+  if (receipt) {
+    const data = { parent: head, tree, scope, checks, receipts, receipt, exit: 0 };
+    if (scope === 'full') {
+      const name = path.basename(root);
+      const short = shortSha(root, head) ?? head;
+      Object.assign(data, { name, short, cards, output: gateText(name, short, checks, receipts, cards) });
+    } else publish(file, seal({ binding, checks, receipt, time: Date.now() }));
+    fs.mkdirSync(path.dirname(evidence), { recursive: true, mode: 0o700 });
+    publish(evidence, seal(data));
+  }
   return { ok, phase, head, base, tree, scope, planned: plan.scope, files: changes.map(c => c.path),
     suites: scope === 'full' ? ['tools/test'] : plan.suites, executed: !reused, reused, checks,
-    receipts, receipt, checksMs, receiptsMs, totalMs: elapsed(started) };
+    receipts, cards, receipt, evidence: ok ? evidence : null, checksMs, receiptsMs, totalMs: elapsed(started) };
 }
 
 if (phase === '--help') console.log(usage);
@@ -135,6 +156,6 @@ else {
     process.exitCode = report.ok ? 0 : 1;
   } catch (error) {
     console.log(JSON.stringify({ ok: false, code: error.code ?? 'ERROR', message: error.message }));
-    process.exitCode = 2;
+    process.exitCode = ['EVIDENCE_MISSING', 'EVIDENCE_MISMATCH'].includes(error.code) ? 1 : 2;
   }
 }

@@ -11,7 +11,7 @@ const USAGE = `用法：node tools/receipt.mjs <子命令> [参数]
 
   verify  审计历史回执      verify --range <a..b> | --rev <sha>
   stage   预演与暂存清单    stage --manifest <file|-> [--dry-run]
-  commit  提交并回读        commit --expect-tree <oid> --card … --gate …
+  commit  提交并回读        commit --expect-tree <oid> --card … --gate … [--evidence <file|->]
   show    读单提交的回执    show [--rev HEAD] [--json] [--cwd <dir>]
 
 各子命令完整参数：node tools/receipt.mjs <子命令> --help`;
