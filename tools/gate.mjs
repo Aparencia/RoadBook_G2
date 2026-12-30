@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// tools/gate.mjs · 2G 唯一的"完成"入口：tests + 全历史回执
+// tools/gate.mjs · 2G 唯一的"完成"入口：tests + 全历史回执 + 需求卡
 // 判据见 AGENTS.md §1 与 PROCESS.md 第 3 段。只读，不写盘、不碰索引。
 import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { git, repoRoot, resolveCommit, shortSha } from './lib/git.mjs';
@@ -16,6 +17,7 @@ const USAGE = `用法：
 判据：
   1. node --test tools/test/ 退出 0，且实际执行数（passed）> 0、失败数 = 0
   2. 全部提交回执五字段自洽（根提交单独校验 + 根之后的区间），黄也判红
+  3. 历史需求卡号在当前 STATE.md 中有完整 token
 
 --skip-tests 仅供内部排查；发布读数不得使用。
 退出码：0 绿；1 红；2 环境或用法错误。`;
@@ -100,7 +102,7 @@ function verifyRun(root, args) {
   return { exit: r.status, payload, stderr: (r.stderr ?? '').trim() };
 }
 
-export function runReceipts(root, head) {
+export function runReceipts(root, head, cards = new Set()) {
   const roots = git(['rev-list', '--max-parents=0', 'HEAD'], { cwd: root })
     .out.trim()
     .split(/\r?\n/)
@@ -133,6 +135,8 @@ export function runReceipts(root, head) {
     red += r.payload.summary.red;
     total += r.payload.summary.total;
     for (const c of r.payload.commits ?? []) {
+      const card = c.receipt?.['Roadbook-Card'];
+      if (/^R-\d{3}$/.test(card)) cards.add(card);
       for (const p of c.problems ?? []) {
         if (p.level === 'red' || p.level === 'warn') {
           problems.push({ sha: c.short, level: p.level, code: p.code, detail: p.detail });
@@ -142,6 +146,15 @@ export function runReceipts(root, head) {
   }
 
   return { ok: !fatal && red === 0 && warn === 0, fatal, okCount, warn, red, total, problems };
+}
+
+export function checkCards(root, cards) {
+  let state = '';
+  try { state = fs.readFileSync(path.join(root, 'STATE.md'), 'utf8'); }
+  catch (err) { if (err.code !== 'ENOENT') throw err; }
+  const tokens = new Set(state.match(/(?<![A-Za-z0-9])R-\d{3}(?![A-Za-z0-9])/g));
+  const missing = [...cards].filter(card => !tokens.has(card)).sort();
+  return { ok: !missing.length, total: cards.size, matched: cards.size - missing.length, missing };
 }
 
 function finish(opts, payload, lines, code) {
@@ -198,8 +211,10 @@ export function main(argv) {
   const tests = opts.skipTests
     ? { ok: true, skipped: true, code: null, exit: null, passed: null, failed: null, skippedCount: null, total: null, tail: '' }
     : runTests(root, testDir);
-  const receipts = runReceipts(root, head);
-  const ok = tests.ok && receipts.ok;
+  const ids = new Set();
+  const receipts = runReceipts(root, head, ids);
+  const cards = checkCards(root, ids);
+  const ok = tests.ok && receipts.ok && cards.ok;
 
   const lines = [`gate · ${path.basename(root)} @ ${shortSha(root, 'HEAD')}`];
   if (tests.skipped) lines.push('[跳过] tests（--skip-tests）');
@@ -211,6 +226,8 @@ export function main(argv) {
     `[${receipts.ok ? '绿' : '红'}] receipts ${receipts.okCount}/${receipts.total}` +
       `${receipts.warn ? `，黄 ${receipts.warn}` : ''}${receipts.red ? `，红 ${receipts.red}` : ''}`,
   );
+  lines.push(`[${cards.ok ? '绿' : '红'}] cards ${cards.matched}/${cards.total}` +
+    (cards.ok ? '' : '，STATE.md 缺少 ' + cards.missing.join(', ')));
   for (const p of receipts.problems.slice(0, 20)) {
     lines.push(`      ${p.level === 'warn' ? '黄' : '红'} ${p.code} ${p.sha ?? ''}：${p.detail}`);
   }
@@ -222,7 +239,7 @@ export function main(argv) {
 
   finish(
     opts,
-    { ok, code: ok ? 0 : 1, cwd: root, head, tests, receipts },
+    { ok, code: ok ? 0 : 1, cwd: root, head, tests, receipts, cards },
     lines,
     ok ? 0 : 1,
   );

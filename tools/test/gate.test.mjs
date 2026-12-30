@@ -10,6 +10,7 @@ import { baseRepo, headSha, makeRepo, runCli, scriptPath, sh, writeFile } from '
 const GATE = scriptPath('gate.mjs');
 
 function commitWithReceipt(repo, { file = 'a.txt', content = 'one\n', batch = 'R-001.1', anchor = 'root', scope, card = 'R-001' } = {}) {
+  if (anchor === 'root') writeFile(repo, 'STATE.md', 'R-001\n');
   writeFile(repo, file, content);
   sh(repo, ['add', '--', file]);
   const message =
@@ -136,4 +137,26 @@ test('gate 负控：merge 回执只报黄也判红', () => {
   assert.equal(payload.ok, false);
   assert.equal(payload.receipts.warn, 1);
   assert.equal(payload.receipts.red, 0);
+});
+
+test('R-018 gate 对账历史卡号，只认 STATE 完整 token', t => {
+  const repo = makeRepo();
+  t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
+  const anchor = commitWithReceipt(repo, { card: 'R-999', batch: 'R-999.1' });
+  commitWithReceipt(repo, { file: 'b.txt', anchor });
+  const args = ['--cwd', repo, '--skip-tests'];
+  writeFile(repo, 'STATE.md', 'R-001 XR-999 R-9990\n');
+  const index = path.join(repo, '.git/index');
+  const before = fs.readFileSync(index);
+  const red = runCli(GATE, args);
+  assert.equal(red.status, 1, red.stdout);
+  assert.match(red.stdout, /\[红\] cards 1\/2.*R-999/);
+  const json = JSON.parse(runCli(GATE, [...args, '--json']).stdout);
+  assert.equal(json.receipts.ok, true);
+  assert.deepEqual(json.cards.missing, ['R-999']);
+  writeFile(repo, 'STATE.md', 'R-001、R-999.1\n');
+  const green = runCli(GATE, args);
+  assert.equal(green.status, 0, green.stdout);
+  assert.match(green.stdout, /\[绿\] cards 2\/2/);
+  assert.deepEqual(fs.readFileSync(index), before);
 });
