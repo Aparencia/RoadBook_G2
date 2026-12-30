@@ -27,8 +27,8 @@ function fixture(t) {
     assert.equal(result.status, status, result.stdout + result.stderr);
     return JSON.parse(result.stdout);
   }
-  function commit(gate, evidence, status, data) {
-    return run([scriptPath('receipt.mjs'), 'commit', '--expect-tree', tree, '--card', 'R-018',
+  function commit(gate, evidence, status, data, expected = tree) {
+    return run([scriptPath('receipt.mjs'), 'commit', '--expect-tree', expected, '--card', 'R-018',
       '--batch', 'R-018.2', '--type', 'test', '--scope', 'audit', '--summary', 'test',
       '--gate', gate, '--json', ...(evidence ? ['--evidence', evidence] : [])], status, data);
   }
@@ -95,4 +95,43 @@ test('R-018 未指定 evidence 的提交保留原行为，post 拦下改写的 d
     '--batch', 'R-018.2', '--type', 'test', '--scope', 'docs', '--summary', 'test',
     '--gate', changed, '--json'], 0);
   assert.equal(run(['tools/batch.mjs', 'post'], 1).code, 'EVIDENCE_MISMATCH');
+});
+
+const gate = 'gate=0;tests=1/1;receipts=1/1';
+const proof = ({ parent, tree }) => ({ parent, tree, exit: 0,
+  output: 'gate · repo @ ' + parent.slice(0, 7) + '\n[绿] tests 1/1\n[绿] receipts 1/1\ngate = 0\n' });
+
+test('R018fix M2 已提交的证据按原父提交重试，冲突与篡改仍拒绝', t => {
+  const f = fixture(t);
+  const data = proof(f);
+  const { root, commit } = f;
+  const first = commit(gate, '-', 0, data);
+  const index = () => fs.readFileSync(path.join(root, '.git/index'));
+  const bytes = index();
+  assert.equal(commit(gate, '-', 0, data).code, 'NOOP');
+  for (const patch of [{ parent: first.commit }, { tree: f.parent }, { exit: 1 }]) {
+    assert.equal(commit(gate, '-', 1, { ...data, ...patch }).code, 'EVIDENCE_MISMATCH');
+  }
+  assert.equal(commit(gate.replace('1/1', '2/2'), '-', 1,
+    { ...data, output: data.output.replace('1/1', '2/2') }).code, 'EVIDENCE_MISMATCH');
+  assert.equal(commit(gate, '-', 1, data, f.parent).code, 'CONFLICT');
+  assert.ok(index().equals(bytes));
+  assert.equal(commit(gate, null, 0).code, 'NOOP');
+  assert.equal(headSha(root), first.commit);
+});
+
+test('R018fix S1 拒绝过期证据不刷新真实索引', t => {
+  const f = fixture(t);
+  const { root, commit } = f;
+  writeFile(root, 'code.js', 'new\n');
+  sh(root, ['add', 'code.js']);
+  const staged = () => sh(root, ['ls-files', '--stage']);
+  const index = () => fs.readFileSync(path.join(root, '.git/index'));
+  const before = staged(), bytes = index();
+  assert.equal(commit(gate, '-', 1, proof(f)).code, 'EVIDENCE_MISMATCH');
+  assert.equal(headSha(root), f.parent);
+  assert.equal(staged(), before);
+  assert.ok(index().equals(bytes), 'index bytes changed');
+  const tree = sh(root, ['write-tree']).trim();
+  assert.equal(commit(gate, '-', 0, { ...proof(f), tree }, tree).code, 'OK');
 });

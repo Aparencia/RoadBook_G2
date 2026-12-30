@@ -152,3 +152,26 @@ test('专项按模块选择，历史相关实跑，失败清空旧证据；默�
   assert.equal(warn.receipt, null);
   assert.ok(!fs.existsSync(cache));
 });
+
+test('R018fix M3 同树 DIRTY 后不可凭旧回执通过 post，重新 pre 可替换证据', t => {
+  const { root, stage, run, commit } = fixture(t);
+  stage('README.md', '# hello\n');
+  // 让旧实现的全量回退也能通过，隔离审计证据缺失。
+  stage('tools/test/sentinel.test.mjs', "import test from 'node:test'; test('ok', () => {});\n");
+  const old = run('pre');
+  writeFile(root, 'dirty');
+  assert.equal(run('pre', 2).code, 'DIRTY');
+  fs.unlinkSync(path.join(root, 'dirty'));
+  commit(old.receipt);
+  assert.equal(run('post', 1).code, 'EVIDENCE_MISSING');
+  assert.equal(fs.existsSync(old.evidence), false);
+
+  stage('README.md', '# retry\n');
+  const first = run('pre');
+  fs.writeFileSync(first.evidence, 'stale');
+  const retry = run('pre');
+  assert.equal(retry.evidence, first.evidence);
+  assert.equal(JSON.parse(fs.readFileSync(first.evidence)).receipt, retry.receipt);
+  commit(retry.receipt);
+  assert.equal(run('post').ok, true);
+});

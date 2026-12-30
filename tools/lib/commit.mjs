@@ -64,6 +64,25 @@ function treeOfRev(root, rev) {
   return r.code === 0 ? r.out.trim() : null;
 }
 
+// write-tree 会更新 cache-tree。证据判定期间只允许刷新副本。
+function candidateTree(root) {
+  const index = git(['rev-parse', '--git-path', 'index'], { cwd: root });
+  if (index.code !== 0) return null;
+  const source = path.resolve(root, index.out.trimEnd());
+  const dir = fs.mkdtempSync(path.join(absoluteGitDir(root), 'receipt-index-'));
+  const copy = path.join(dir, 'index');
+  try {
+    fs.copyFileSync(source, copy);
+    const result = git(['write-tree'], { cwd: root, env: { GIT_INDEX_FILE: copy } });
+    return result.code === 0 ? result.out.trim() : null;
+  } catch (err) {
+    if (err.code === 'ENOENT') return null;
+    throw err;
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 /**
  * 提交一批。返回 { ok, code, commit?, tree?, receipt?, problems? }
  * expectTree 必须来自 stage 的输出：它把"比对过的那份内容"绑进提交。
@@ -75,18 +94,23 @@ export function commitBatch(root, fields, expectTree, evidence) {
 
   const head = resolveCommit(root, 'HEAD');
   const headTree = head ? treeOfRev(root, head) : null;
-  const tree = git(['write-tree'], { cwd: root }).out.trim();
-
-  if (evidence !== undefined && (tree !== expectTree ||
-      differences(evidence, head, tree, fields.gate)?.length !== 0)) {
-    return { ok: false, code: 'EVIDENCE_MISMATCH', detail: '证据与父提交、暂存树或门禁读数不符' };
-  }
+  const mismatch = { ok: false, code: 'EVIDENCE_MISMATCH', detail: '证据与父提交、候选树或门禁读数不符' };
+  let tree = evidence === undefined ? git(['write-tree'], { cwd: root }).out.trim() : null;
 
   // 幂等：HEAD 已是同一 Card+Batch
   if (head) {
-    const trailers = trailersOf(root, messageOf(root, head));
+    const message = messageOf(root, head);
+    const trailers = trailersOf(root, message);
     if (trailers['Roadbook-Card'] === fields.card && trailers['Roadbook-Batch'] === fields.batch) {
       if (headTree === expectTree) {
+        if (evidence !== undefined) {
+          const parents = parentsOf(root, head);
+          const gate = trailers['Roadbook-Gate'];
+          if (parents?.length !== 1 || gate !== fields.gate ||
+              message.trimEnd() !== buildMessage(fields, trailers).trimEnd() ||
+              differences(evidence, parents[0], headTree, gate)?.length !== 0) return mismatch;
+          tree = headTree;
+        }
         return { ok: true, code: 'NOOP', commit: head, short: shortSha(root, head), tree, message: '已提交，跳过' };
       }
       return {
@@ -98,6 +122,10 @@ export function commitBatch(root, fields, expectTree, evidence) {
     }
   }
 
+  if (evidence !== undefined) {
+    tree = candidateTree(root);
+    if (tree !== expectTree || differences(evidence, head, tree, fields.gate)?.length !== 0) return mismatch;
+  }
   if (tree !== expectTree) {
     return {
       ok: false,

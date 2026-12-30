@@ -41,4 +41,6 @@ flowchart LR
 
 R-018 起，`receipt.mjs commit --evidence <file|->` 可在提交前核对相同的 JSON，校验失败退出 1，不创建提交。完整 gate 摘要格式为 `gate=0;tests=N/T;receipts=M/M`，原文兼容旧四行和含 cards 的五行。也接受 batch pre 的 full 证据与对应 batch=full 摘要。非 full 批由 batch post 单独核对。
 
+带证据的新提交在实际 Git 目录的临时索引副本上计算候选树，失败不刷新原索引。原样重试同卡同批同树时，按既成提交的唯一父提交、提交树、实际 Gate 和请求消息复核，匹配返回 NOOP。不同树仍报 CONFLICT。
+
 手工 audit 只比较完整门禁格式。部分验证、缺数据或格式不支持显示判不了。对账不验证原文来源，不能替代完整门禁，不改历史回执。

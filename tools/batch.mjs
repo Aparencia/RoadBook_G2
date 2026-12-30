@@ -26,13 +26,13 @@ function read(...args) {
   return r.out;
 }
 
-function snapshot() {
+function snapshot(candidate) {
   const status = read('status', '--porcelain=v1', '-z', '--no-renames', '--untracked-files=all',
     '--ignore-submodules=none').split('\0').filter(Boolean);
   if (status.some(line => !pre || line[1] !== ' ' || line[0] === 'U')) stop('DIRTY');
   const [head, ...parents] = read('rev-list', '-1', '--parents', 'HEAD').trim().split(' ');
   // post 的 status 已排除索引变化，读提交树，避免 write-tree 刷新索引。
-  const tree = pre ? read('write-tree').trim() : read('rev-parse', head + '^{tree}').trim();
+  const tree = pre ? (candidate ?? read('write-tree').trim()) : read('rev-parse', head + '^{tree}').trim();
   if (!pre && git(['diff-index', '--cached', '--quiet', '--ignore-submodules=none', head, '--'],
     { cwd: root }).code !== 0) stop('DIRTY');
   const branch = read('rev-parse', '--symbolic-full-name', 'HEAD').trim();
@@ -93,7 +93,11 @@ function verify() {
   if (!cwd || !dir || fs.realpathSync(cwd) !== fs.realpathSync(root)) stop('WRONG_REPO', usage);
   const file = path.join(dir, 'roadbook-batch-v1.json');
   if (pre) fs.rmSync(file, { force: true });
-  const before = snapshot();
+  const auditPath = tree => path.join(dir, 'roadbook-2g', 'audit', tree + '.json');
+  const candidate = pre ? read('write-tree').trim() : null;
+  // 同树重试即使在 status 阶段失败，也不得沿用上次成功的证据。
+  if (pre) fs.rmSync(auditPath(candidate), { force: true });
+  const before = snapshot(candidate);
   const { head, tree, branch, parents } = before;
   const base = pre ? head : parents.length === 1 ? parents[0] : null;
   const changes = changesBetween(base, tree);
@@ -105,11 +109,8 @@ function verify() {
   let scope = plan.scope;
   let reused = false;
   let record;
-  const evidence = path.join(dir, 'roadbook-2g', 'audit', tree + '.json');
-  if (pre) {
-    // 同树重试不得沿用上次成功的证据。
-    fs.rmSync(evidence, { force: true });
-  } else {
+  const evidence = auditPath(tree);
+  if (!pre) {
     if (!fs.existsSync(evidence)) stop('EVIDENCE_MISSING', evidence);
     const audit = readCache(evidence);
     const gates = parseTrailers(root, messageOf(root, head)).filter(t => t.key === 'Roadbook-Gate');
