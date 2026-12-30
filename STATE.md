@@ -5,7 +5,7 @@
 ## 项目身份
 
 - 项目：RoadBook 2G（磁盘即流程；自己先跑通七段循环）
-- 门禁：`node tools/gate.mjs`（tests + 全历史回执；黄也判红）
+- 门禁：`node tools/gate.mjs`（tests + 全历史回执 + 需求卡对账；黄也判红）
 - 规约：`AGENTS.md`（硬规则）、`PROCESS.md`（七段）
 
 ## 裁决区（人）
