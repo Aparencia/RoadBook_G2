@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // tools/timing.mjs · R-011 分段计时账本入口：start / stop / log / exec / report
 import path from 'node:path';
+import { fail } from './lib/cli-error.mjs';
 import { spawnSync } from 'node:child_process';
 import { assertGit, repoRoot } from './lib/git.mjs';
 import {
@@ -83,12 +84,6 @@ function usageFailure(message, json, showUsage = true) {
     process.stderr.write(`${message}\n${showUsage ? `\n${USAGE}\n` : ''}`);
   }
   process.exitCode = 2;
-}
-
-function fail(code, message, exit, json) {
-  if (json) process.stdout.write(JSON.stringify({ ok: false, code, message }) + '\n');
-  else process.stderr.write(`[红] ${code}：${message}\n`);
-  process.exitCode = exit;
 }
 
 function validateCommon(opts, allowed) {

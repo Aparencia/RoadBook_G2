@@ -2,6 +2,7 @@
 // tools/flow.mjs · G2 竖切：按需求号只读派生当前阶段、已有/缺失证据、下一步与适用卡
 // 用法：node tools/flow.mjs --card R-xxx [--json] [--cwd <dir>]
 import path from 'node:path';
+import { fail } from './lib/cli-error.mjs';
 import { assertGit, repoRoot, resolveCommit } from './lib/git.mjs';
 import { buildFlow, CARD_RE } from './lib/flow.mjs';
 import { STAGE_HINTS } from './lib/diagrams.mjs';
@@ -31,12 +32,6 @@ function parseArgs(argv) {
     } else throw new UsageError(`未知参数：${arg}`);
   }
   return out;
-}
-
-function fail(code, message, exit, json) {
-  if (json) process.stdout.write(JSON.stringify({ ok: false, code, message }) + '\n');
-  else process.stderr.write(`[红] ${code}：${message}\n`);
-  process.exitCode = exit;
 }
 
 function flowLines(payload) {

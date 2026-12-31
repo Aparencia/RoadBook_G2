@@ -2,6 +2,7 @@
 // tools/trace.mjs · 圈迹：每圈七段证据、门禁读数、历史圈（只读）
 // 用法：node tools/trace.mjs [--cycle R-xxx] [--all] [--json] [--cwd <dir>]
 import path from 'node:path';
+import { fail } from './lib/cli-error.mjs';
 import { assertGit, repoRoot, resolveCommit } from './lib/git.mjs';
 import { buildAll, buildTrace } from './lib/trace.mjs';
 
@@ -109,12 +110,6 @@ function tableLines(rounds) {
     );
   }
   return lines;
-}
-
-function fail(code, message, exit, json) {
-  if (json) process.stdout.write(JSON.stringify({ ok: false, code, message }) + '\n');
-  else process.stderr.write(`[红] ${code}：${message}\n`);
-  process.exitCode = exit;
 }
 
 export function main(argv) {

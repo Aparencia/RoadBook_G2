@@ -2,6 +2,7 @@
 // tools/release.mjs · 发布证据链：只读核对 tag 的发布事实
 // 用法：node tools/release.mjs check --tag <vX.Y.Z> --reviewed-head <sha> [--bundle <path>] [--cwd <dir>] [--json]
 import path from 'node:path';
+import { fail } from './lib/cli-error.mjs';
 import { assertGit, repoRoot, resolveCommit, shortSha } from './lib/git.mjs';
 import { checkRelease } from './lib/release.mjs';
 
@@ -49,12 +50,6 @@ function parseArgs(argv) {
     }
   }
   return out;
-}
-
-function fail(code, message, exit, json) {
-  if (json) process.stdout.write(JSON.stringify({ ok: false, code, message }) + '\n');
-  else process.stderr.write(`[红] ${code}：${message}\n`);
-  process.exitCode = exit;
 }
 
 export function main(argv) {
