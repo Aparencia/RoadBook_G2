@@ -48,6 +48,7 @@
   11. 发布后证据（R-011.10）：干净 worktree 取自 tag `v0.11.0`（HEAD `76b674b`），gate 退出 0（tests 170/170、receipts 117/117，耗时 268.1s）；发布头 `76b674b` 在 main 复跑同样 170/170、117/117（耗时 269.9s）；回滚演练 `git revert --no-commit v0.10.0..v0.11.0` exit 0，9 个文件，索引树 `73d5f2b1` 等于 `v0.10.0` 树，重置后干净、`docs-archive` 仍为 `10c515ce`；bundle `.git/backups/roadbook-2g-v0.11.0.bundle`（verify 通过、完整历史，含 18 refs：3 本地分支 + 3 远程跟踪 + 11 tag + HEAD，含 `refs/heads/docs-archive` 与 `Docs-Commit`，本地非异地）；`release check --bundle` 七项全绿（tag/process/changelog/review-head/archive/state/bundle，审查头 `173b007..v0.11.0`：0 code paths）；`archive verify --all` 11 条全绿（22.6s）；`flow --card R-011` 判「已交付」、missing 为空、archive docsCommit `10c515ce`；远程同步：发布头 `76b674b`、docs-archive `10c515ce`、tag `v0.11.0` 已推送；GitHub Release `v0.11.0` 正式、非 draft、Latest，正文与本地 CHANGELOG 0.11.0 节逐字一致（5245 字符）。归档分支与主分支无共同历史，源仅为本地 bundle 备份，不是异地副本。
   12. DSH 0.4.0-alpha.1 升级附带观察（R-012.3 未处理）：desktop profile 的 `plugin_manager list_bundles` 仍显示 `dsh-ops@0.5.7`、`dsh-local-3d-studio@0.3.1`、`dsh-drawai@0.5.5`、`@local/dsh-figma-mcp@1.2.0` 因 `incompatible-version` 被拒、`rows: []`。它们均为外部或注册表来源，非本仓库自用插件；本次只适配 `roadbook-2g`，未改 profile 中其他插件或豁免。
 - 最近完成：
+  - R-028.1（2026-12-31）：用户「批准用 R-028，按上述范围建设」。独立线 feature/R-028-timing-baseline 从 fa90a6c 开出，登记只读计时基线试点，裁决区按并行约定保持原样。
   - R-020.9（2026-12-31）：按用户「继续第三批修复」更新下一步。新增单任务 A1 CLI 与宿主回调，绑定授权、逐笔范围、完整门禁、审查和人裁。临时仓库演练提交后中断恢复，未代行真实审查或人裁。
   - R-020.8（2026-12-31）：按用户「继续第二批修复」更新下一步。合并五个 CLI 相同错误输出，逐入口对比文本与 JSON，保留业务退出码。
   - R-020.7（2026-12-31）：路径生成试点保留原 Scope-Sha 手写样例，增加 16 种组合与独立临时副本故障重放。固定五项检出手写 2、生成 5，正常组均无误报。
