@@ -6,6 +6,7 @@ import cp, { spawnSync } from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
 import { headSha, makeRepo, scriptPath, sh, writeFile } from './helpers.mjs';
 import { runA1 } from '../lib/a1.mjs';
+import { seal } from '../lib/batch.mjs';
 import { scopeSha } from '../lib/receipts.mjs';
 
 const current = '## 裁决区（人）\n- 当前需求：R-020\n## 记录区（agent）\n';
@@ -392,6 +393,67 @@ for (const marker of ['~', '`']) {
     assert.equal(cli('resume').code, 'PROTECTED_PATH');
   });
 }
+
+test('R6-M1 列表内围栏不得把记录区示例变成授权，也不能绕过 STATE 保护', async t => {
+  for (const fence of ['~~~', '```']) {
+    const sample = ['## 裁决区', '- 下一步：待意图', '  ' + fence, '  说明', '    ' + fence,
+      '- 当前需求：无', '## 记录区', fence, '- 当前需求：R-020', '## 记录区', fence].join('\n');
+    const { root, plan } = fixture(t, 'approved', sample);
+    let calls = 0;
+    await assert.rejects(runA1(root, { action: 'start', id: plan.id, data: plan },
+      { implement() { calls++; } }), { code: 'NOT_APPROVED' });
+    assert.equal(calls, 0);
+    const good = fixture(t);
+    assert.equal(good.cli('start', { ...good.plan, files: ['STATE.md'] }).phase, 'planned');
+    good.build('STATE.md', sample);
+    assert.equal(good.cli('resume').code, 'PROTECTED_PATH');
+  }
+});
+
+// 还原旧版可读且校验和自洽的检查点，只用于独立临时仓库。
+function legacy(file, change) {
+  const { checksum, ...run } = JSON.parse(fs.readFileSync(file, 'utf8'));
+  change(run);
+  fs.writeFileSync(file, JSON.stringify(seal(run)));
+}
+
+test('R6-M2 恢复旧计划按基线重验，start 重放和 resume 均不得误派发', async t => {
+  for (const action of ['resume', 'start']) {
+    const { root, plan, cli, build } = fixture(t);
+    const { record } = cli('start', plan);
+    plan.base = build('STATE.md', current.replace('R-020', '无') + '- 当前需求：R-020\n');
+    legacy(record, run => { run.head = run.mandate.base = run.events[0].head = plan.base; });
+    let calls = 0;
+    const result = await runA1(root, { action, id: plan.id, data: plan }, { implement() { calls++; } });
+    assert.equal(calls, 0);
+    assert.equal(result.code, 'NOT_APPROVED');
+    assert.equal(cli('resume').phase, 'stopped');
+  }
+});
+
+test('R6-S1 未记录验证头的旧任务止于交接前，不接受审查或签发候选', t => {
+  for (const action of ['packet', 'review', 'decide']) {
+    const { plan, cli, build, count } = fixture(t);
+    cli('start', plan);
+    const head = build();
+    const { record } = cli('resume');
+    const review = { head, packetId: cli('packet').packetId, reviewer: 'independent',
+      evidence: 'title checked', markdown: '# Title', findings: [] };
+    const data = action === 'decide' ? { head, reviewId: cli('review', review).reviewId,
+      human: plan.human, choice: 'accept', evidence: 'human approval' } : review;
+    legacy(record, run => { delete run.verifiedHead; });
+    assert.equal(cli(action, data).code, 'REVERIFY_REQUIRED');
+    assert.equal(cli('status').phase, 'stopped');
+    assert.equal(cli('export-review').code, 'DECISION_REQUIRED');
+    assert.equal(count(), '1');
+  }
+});
+
+test('R6-M3 缩进示例不能补足 A1 建设所需澄清', t => {
+  const { plan, cli, build } = fixture(t);
+  plan.base = build('docs/specs/R-020.md', '状态：approved\n\n    ~~~\n    ## 澄清\n    示例\n    ~~~\n\n## 取卡\n4-1\n## 图示\n不画：只改标题\n');
+  assert.equal(cli('start', plan).code, 'MISSING_PLAN');
+});
 
 test('S1 保护测试文件及目录，普通源码仍可授权', t => {
   const { cli, plan } = fixture(t);

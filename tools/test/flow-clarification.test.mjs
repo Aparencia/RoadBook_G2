@@ -7,7 +7,18 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeRepo, runCli, scriptPath, sh, writeFile } from './helpers.mjs';
-import { scanMarkdown } from '../lib/flow.mjs';
+import { scanMarkdown, hasClarification, hasDiagramDecision, hasTakeCards } from '../lib/flow.mjs';
+
+test('R6-M3 缩进代码不能提供标题或正文，也不遮住后续真实章节', () => {
+  for (const [title, check] of [['澄清', hasClarification], ['图示', hasDiagramDecision], ['取卡', hasTakeCards]]) {
+    for (const pad of ['    ', '\t', '  \t']) {
+      const example = ['~~~', '## ' + title, '示例', '~~~'].map(line => pad + line).join('\n');
+      assert.equal(check(example), false);
+      assert.equal(check('## ' + title + '\n\n' + pad + '示例'), false);
+      assert.equal(check(example + '\n\n   ## ' + title + '\n实际内容'), true);
+    }
+  }
+});
 
 test('R4-M1 开闭围栏使用原行缩进，注释和非法信息串不能制造开围栏', () => {
   for (const marker of ['~~~', '```']) {

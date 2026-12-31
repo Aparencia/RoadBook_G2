@@ -46,8 +46,10 @@ function stateBoundary(row) {
 function readStateCard(lines, rows, start, end, code) {
   let card;
   for (let i = 0; i <= end; i++) {
-    if (rows[i].kind !== 'text') continue;
     const raw = lines[i];
+    // 列表项会改变围栏的相对缩进。授权头只接受顶格开闭的围栏。
+    if (rows[i].kind === 'fence') requireA1(!raw.startsWith(' '), code);
+    if (rows[i].kind === 'fence' || rows[i].kind === 'fenceContent') continue;
     requireA1(raw === rows[i].text && !/[<\r\0]/.test(raw), code);
     if (i === start || i === end || /^[ \t]*$/.test(raw)) continue;
     if (i < start) {
@@ -81,7 +83,8 @@ function stateAuthority(source, code) {
   return { card, header: source.split('\n').slice(0, end + 1).join('\n') };
 }
 
-export function authorize(root, id, m) {
+// 始终读取授权时的提交，恢复时工作树可能已有实现提交。
+export function authorizeBase(root, id, m) {
   requireA1(text(m?.approval), 'NOT_APPROVED');
   const fields = ['id', 'card', 'base', 'approval', 'author', 'human', 'goal', 'acceptance', 'files', 'expires', 'maxCommits'];
   requireA1(Object.keys(m).every(key => fields.includes(key)), 'INVALID_MANDATE');
@@ -92,15 +95,19 @@ export function authorize(root, id, m) {
     && Number.isSafeInteger(m.maxCommits) && m.maxCommits > 0 && m.maxCommits <= 100, 'INVALID_MANDATE');
   requireA1(m.files.every(allowed), 'PROTECTED_PATH');
   requireA1(m.expires > Date.now(), 'EXPIRED');
-  const { branch, head } = snapshot(root);
-  requireA1(head === m.base, 'BASE_MISMATCH');
-  const spec = readGit(root, 'show', head + ':docs/specs/' + m.card + '.md');
-  const state = readGit(root, 'show', head + ':STATE.md');
+  const spec = readGit(root, 'show', m.base + ':docs/specs/' + m.card + '.md');
+  const state = readGit(root, 'show', m.base + ':STATE.md');
   const status = spec.split(/\r?\n/).find(line => line.trim() && !line.startsWith('# '));
   requireA1(/^状态[:：][ \t]*(approved|building)(?:[（( \t]|$)/.test(status)
     && stateAuthority(state, 'NOT_APPROVED').card === m.card, 'NOT_APPROVED');
   requireA1(hasClarification(spec) && hasDiagramDecision(spec) && hasTakeCards(spec), 'MISSING_PLAN');
-  return { branch, spec };
+  return spec;
+}
+
+export function authorize(root, id, m) {
+  const { branch, head } = snapshot(root);
+  requireA1(head === m?.base, 'BASE_MISMATCH');
+  return { branch, spec: authorizeBase(root, id, m) };
 }
 
 function checkState(root, base, head) {

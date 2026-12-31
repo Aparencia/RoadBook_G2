@@ -195,6 +195,11 @@ export function scanMarkdown(text) {
       continue;
     }
 
+    // 缩进代码里的标题、正文和注释标记均为示例。已开启的围栏仍按上面的规则处理。
+    if (!inComment && /^(?: {4}| {0,3}\t)/.test(raw)) {
+      entries.push({ kind: 'indented', text: raw });
+      continue;
+    }
     // 与闭围栏一样按原行认 0–3 个空格。去注释、去缩进都可能凭空制造围栏。
     const open = !inComment && /^ {0,3}(`{3,}|~{3,})/.exec(raw);
     if (open && (open[1][0] === '~' || !raw.slice(open[0].length).includes('`'))) {

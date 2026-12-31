@@ -7,7 +7,7 @@ import { absoluteGitDir, repoRoot } from './git.mjs';
 import { acquireLedgerLock } from './timing.mjs';
 import { digest, seal } from './batch.mjs';
 import { writeJsonAtomic } from './atomic-json.mjs';
-import { actor, authorize, inspectRange, requireA1, snapshot, text } from './a1-policy.mjs';
+import { actor, authorize, authorizeBase, inspectRange, requireA1, snapshot, text } from './a1-policy.mjs';
 
 function load(file, id) {
   if (!fs.existsSync(file)) return null;
@@ -60,6 +60,7 @@ function validDecision(data, run) {
 async function advance(root, file, request, implement) {
   const { action, id, data } = request;
   let run = load(file, id);
+  const restoring = Boolean(run);
   const save = (phase, fields = {}) => {
     if (phase !== 'stopped' && Date.now() >= run.mandate.expires) return stop('EXPIRED');
     Object.assign(run, fields, { phase });
@@ -105,6 +106,11 @@ async function advance(root, file, request, implement) {
   try {
     let head = guard();
     if (run.phase === 'verifying') return stop('GATE_INTERRUPTED');
+    if (['awaiting-review', 'awaiting-decision', 'candidate'].includes(run.phase)
+        && run.verifiedHead !== run.head) return stop('REVERIFY_REQUIRED');
+    if (restoring) {
+      requireA1(authorizeBase(root, id, m) === run.spec, 'NOT_APPROVED');
+    }
     if (run.phase === 'planned' && implement && head === m.base) {
       const building = save('building');
       if (!building.ok) return building;
