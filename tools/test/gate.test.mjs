@@ -1,6 +1,8 @@
 // tools/test/gate.test.mjs · gate 的契约与负控
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import cp, { spawnSync } from 'node:child_process';
+import { syncBuiltinESMExports } from 'node:module';
+import { repoRoot } from '../lib/git.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -304,6 +306,29 @@ test('R-041 所有权拒绝保留 Git 原因，不能被判为非仓库', t => {
   assert.equal(payload.code, 'GIT_ACCESS_DENIED');
   assert.match(payload.message, /dubious ownership/i);
   assert.doesNotMatch(payload.message, /--global/);
+});
+
+test('R2-S1 Git 主错误优先于日志权限警告，保留真正的拒绝原因', t => {
+  const warning = "warning: could not open 'locked.log' for tracing: Permission denied";
+  let stderr;
+  const mock = t.mock.method(cp, 'spawnSync', () => ({ status: 128, stdout: '', stderr }));
+  syncBuiltinESMExports();
+  t.after(() => { mock.mock.restore(); syncBuiltinESMExports(); });
+  const locate = () => repoRoot('.', { diagnose: true });
+  for (const order of [true, false]) {
+    const lines = failure => (order ? [warning, failure] : [failure, warning]).join('\r\n');
+    stderr = lines('fatal: not a git repository (or any of the parent directories): .git');
+    assert.equal(locate(), null);
+    stderr = lines("fatal: cannot change to 'missing': No such file or directory");
+    assert.throws(locate, { code: 'GIT_ERROR', message: /^fatal: .*missing/ });
+    for (const fatal of ["fatal: cannot change to 'private': Permission denied",
+      "fatal: detected dubious ownership in repository at 'private'"]) {
+      stderr = lines(fatal);
+      assert.throws(locate, { code: 'GIT_ACCESS_DENIED', message: /^fatal: .*private/ });
+    }
+    stderr = lines('error: cannot open configuration file');
+    assert.throws(locate, { code: 'GIT_ERROR', message: /^error: cannot open/ });
+  }
 });
 
 for (const [entry, args] of [['gate', []], ['flow', ['--card', 'R-007']]]) {

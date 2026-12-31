@@ -80,12 +80,13 @@ export function repoRoot(cwd, { diagnose = false } = {}) {
   if (!diagnose) return null;
   // 跟踪日志可以先于 fatal。只按 Git 诊断的固定前缀或末尾的系统原因判断权限。
   const lines = r.err.trim().split(/\r?\n/).filter(line => /^(?:fatal|error|warning): /i.test(line));
-  const denied = lines.find(line => /^fatal: detected dubious ownership in repository at /i.test(line)
-    || /: (?:permission denied|access (?:is )?denied|operation not permitted)\.?$/i.test(line));
-  if (denied) {
-    throw new GitError('GIT_ACCESS_DENIED', denied + '。请核对目录所有权和访问权限。');
+  // 跟踪文件不可写时 Git 仍会报告仓库定位结果。先选主错误，再判定原因。
+  const reason = lines.find(line => /^fatal: /i.test(line))
+    ?? lines.find(line => /^error: /i.test(line)) ?? lines[0] ?? '';
+  if (/^fatal: detected dubious ownership in repository at /i.test(reason)
+      || /: (?:permission denied|access (?:is )?denied|operation not permitted)\.?$/i.test(reason)) {
+    throw new GitError('GIT_ACCESS_DENIED', reason + '。请核对目录所有权和访问权限。');
   }
-  const reason = lines.find(line => /^fatal: /i.test(line)) ?? lines[0] ?? '';
   if (/^fatal: not a git repository(?: \(or any .*parent.*\))?: \.git$/i.test(reason)
       || /^fatal: not a git repository \(or any parent up to mount point /i.test(reason)) return null;
   throw new GitError('GIT_ERROR', reason || 'git rev-parse 退出 ' + r.code);
