@@ -20,6 +20,14 @@ function fixture(a = 1000, b = 1) {
     } } };
 }
 
+test('R-040 S1 同一个数组型卡号不能通过来源核对', () => {
+  const input = fixture();
+  input.card = input.report.card = input.baseline.card = [card];
+  for (const run of input.baseline.runs) run.result.card = input.card;
+  assert.deepEqual(recommend(input), { candidate: null, reason: 'NO_REPORT' });
+  assert.equal(recommend(fixture()).candidate.source.card, card);
+});
+
 test('a faster or slower repeat never establishes a speedup, including measured zero', () => {
   for (const pair of [[1000, 1], [1, 1000], [0, 0]]) {
     const { candidate } = recommend(fixture(...pair));

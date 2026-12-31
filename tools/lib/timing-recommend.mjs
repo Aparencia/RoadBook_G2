@@ -20,7 +20,7 @@ export function recommend({ card, before, after, report, baseline }) {
       !/^[a-f0-9]{64}$/.test(before.ledgerSha256) || !isDeepStrictEqual(before, after)) {
     return absent('SOURCE_MISSING_OR_CHANGED');
   }
-  if (!CARD_RE.test(card) || report?.ok !== true || report.card !== card ||
+  if (typeof card !== 'string' || !CARD_RE.test(card) || report?.ok !== true || report.card !== card ||
       !Array.isArray(report.phases) || !report.phases.length) return absent('NO_REPORT');
   for (const item of report.phases) {
     if (typeof item?.phase !== 'string' || !PHASE_RE.test(item.phase)) return absent('NO_REPORT');
