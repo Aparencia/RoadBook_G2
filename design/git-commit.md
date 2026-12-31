@@ -137,7 +137,7 @@ node tools/receipt.mjs show   [--rev HEAD] [--json]
 
 | 文件 | 职责 | 对外 |
 | :-- | :-- | :-- |
-| `tools/lib/git.mjs` | 唯一的 git 调用面 | `git()` `gitZ()` `version()` `assertGit()` `repoRoot()` `absoluteGitDir()` `resolveCommit()` `shortSha()` `parentsOf()` `messageOf()` `changedPaths()` `revList()` `parseTrailers()` `GitError` `MIN_GIT` |
+| `tools/lib/git.mjs` | 唯一的 git 调用面 | `git()` `gitZ()` `version()` `assertGit()` `repoRoot()` `absoluteGitDir()` `resolveCommit()` `shortSha()` `parentsOf()` `messageOf()` `changedPaths()` `revList()` `readCommits()`（固定 OID 分组读元数据和路径，异常回退逐笔） `parseTrailers()` `GitError` `MIN_GIT` |
 | `tools/lib/receipts.mjs` | 回执语法 | `RECEIPT_KEYS` `MAX_VALUE` `canonicalPaths()` `scopeSha()` `inspectCommit()` |
 | `tools/lib/stage.mjs` | 清单校验、预演、暂存、回滚 | `parseManifest()` `validatePaths()` `indexIsClean()` `planStage()` `applyStage()` `rollbackStage()` `stagedBlobs()` `stagedChanges()` |
 | `tools/lib/commit.mjs` | 组消息、提交、回读 | `TYPES` `buildMessage()` `validateFields()` `commitBatch()` `readbackCommit()` |

@@ -1,11 +1,13 @@
 // tools/test/verify.test.mjs · G1a 只读面的契约测试（含负控）
 // 跑法：node --test tools/test/
 import fs from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { headSha, makeRepo, runCli, scriptPath, sh, writeFile } from './helpers.mjs';
+import { readCommits } from '../lib/git.mjs';
 import { scopeSha } from '../lib/receipts.mjs';
 
 const VERIFY = scriptPath('verify.mjs');
@@ -106,6 +108,45 @@ test('负控：无 trailer 的提交判红', () => {
   assert.equal(r.status, 1);
   const problems = JSON.parse(r.stdout).commits[0].problems;
   assert.equal(problems.filter((p) => p.code === 'MISSING_TRAILER').length, 5);
+});
+
+test('批量历史沿用逐笔结果，元数据与路径各读取一次', t => {
+  const repo = makeRepo();
+  t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
+  const ids = [
+    makeCommit(repo, ['中文 路径.txt', 'a.txt']),
+    makeCommit(repo, ['b.txt'], { batch: 'G1a.2', scope: '000000000000' }),
+    makeCommit(repo, ['c.txt'], { batch: 'G1a.3', omit: ['Roadbook-Gate'] }),
+    makeCommit(repo, ['d.txt'], { batch: 'G1a.4', anchor: 'deadbeef' }),
+  ];
+  const single = ids.map(id => JSON.parse(runVerify(repo, ['--rev', id, '--json']).stdout).commits[0]);
+  const trace = path.join(repo, '.git', 'verify-trace.json');
+  const r = spawnSync(process.execPath, [VERIFY, '--cwd', repo, '--history', 'HEAD', '--json'], {
+    encoding: 'utf8', env: { ...process.env, GIT_TRACE2_EVENT: trace },
+  });
+  assert.equal(r.status, 1, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout).commits, single);
+  const starts = fs.readFileSync(trace, 'utf8').trim().split(/\r?\n/).map(line => JSON.parse(line))
+    .filter(e => e.event === 'start');
+  for (const command of ['log', 'diff-tree']) {
+    assert.equal(starts.filter(e => e.argv[1] === command).length, 1, command);
+  }
+});
+
+test('批量读取保留空提交、像提交号的路径以及删除记录', t => {
+  const repo = makeRepo();
+  t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
+  const first = makeCommit(repo, ['start']);
+  sh(repo, ['commit', '--allow-empty', '-qm', 'empty']);
+  const empty = headSha(repo);
+  const add = makeCommit(repo, [first], { batch: 'G1a.3' });
+  sh(repo, ['rm', '-q', '--', first]);
+  sh(repo, ['commit', '-qm', 'delete']);
+  const ids = [first, empty, add, headSha(repo)];
+  const together = [...readCommits(repo, ids)];
+  assert.deepEqual(together, ids.flatMap(id => [...readCommits(repo, [id])]));
+  assert.deepEqual(together[1].changed, []);
+  assert.deepEqual(together[3].changed, [{ status: 'D', path: first }]);
 });
 
 test('history 固定到指定提交，保留 rev 单提交语义，拒绝混用范围', () => {

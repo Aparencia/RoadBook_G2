@@ -122,6 +122,63 @@ export function revList(cwd, spec) {
   return r.out.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
 }
 
+// 一组固定 OID 共用两次 Git 调用。严格校验边界，空消息和路径中的换行不作分隔符。
+function readGroup(cwd, ids) {
+  const options = { cwd, input: ids.join('\n') + '\n' };
+  const log = git(['log', '--no-walk=unsorted', '--stdin', '-z', '--abbrev=7',
+    '--no-notes', '--no-show-signature', '--format=%H%x00%h%x00%P%x00%B'], options);
+  const fields = log.out.split('\0');
+  if (log.code !== 0 || fields.pop() !== '' || fields.length !== ids.length * 4) return null;
+  const commits = [];
+  for (const [i, sha] of ids.entries()) {
+    const [id, short, parents, body] = fields.slice(i * 4, i * 4 + 4);
+    if (id !== sha || !short || !sha.startsWith(short)) return null;
+    commits.push({ cwd, sha, short, parents: parents ? parents.split(' ') : [], message: body + '\n', changed: [] });
+  }
+
+  // --always 使空提交也有头；只有状态位可以是下一个提交头，路径位按原样消费。
+  const diff = gitZ(['diff-tree', '--stdin', '--always', '--root', '-r', '--name-status',
+    '-z', '--no-renames', '--no-abbrev'], options);
+  if (diff.code !== 0) return null;
+  let index = -1;
+  for (let i = 0; i < diff.parts.length; i++) {
+    const token = diff.parts[i];
+    if (token === ids[index + 1]) {
+      index++;
+    } else {
+      const file = diff.parts[++i];
+      if (index < 0 || !/^[ADMTUXB]$/.test(token) || !file) return null;
+      commits[index].changed.push({ status: token, path: file });
+    }
+  }
+  return index + 1 === ids.length ? commits : null;
+}
+
+export function* readCommits(cwd, shas) {
+  for (let offset = 0; offset < shas.length; offset += 256) {
+    const ids = shas.slice(offset, offset + 256);
+    let group;
+    if (ids.length > 1) {
+      try {
+        group = readGroup(cwd, ids);
+      } catch (error) {
+        if (error.code !== 'GIT_SPAWN_FAILED') throw error;
+      }
+    }
+    if (group) {
+      yield* group;
+      continue;
+    }
+    // 单笔、超出缓冲上限或不兼容的 Git 输出：沿用逐笔路径，不能跳过提交。
+    for (const sha of ids) {
+      yield {
+        cwd, sha, parents: parentsOf(cwd, sha) ?? [], message: messageOf(cwd, sha),
+        changed: changedPaths(cwd, sha), short: shortSha(cwd, sha) ?? sha.slice(0, 7),
+      };
+    }
+  }
+}
+
 /** git 权威解析：返回 [{ key, value }]，与 verify 的口径一致 */
 export function parseTrailers(cwd, message) {
   const r = git(['interpret-trailers', '--parse'], { cwd, input: message });

@@ -4,13 +4,10 @@
 import path from 'node:path';
 import {
   assertGit,
-  changedPaths,
-  messageOf,
-  parentsOf,
+  readCommits,
   repoRoot,
   resolveCommit,
   revList,
-  shortSha,
 } from './lib/git.mjs';
 import { inspectCommit } from './lib/receipts.mjs';
 
@@ -119,17 +116,9 @@ export function main(argv) {
 
   const seen = new Map();
   const results = [];
-  for (const sha of shas) {
-    const parents = parentsOf(root, sha) ?? [];
-    const commit = {
-      sha,
-      cwd: root,
-      message: messageOf(root, sha),
-      parents,
-      changed: changedPaths(root, sha),
-    };
+  for (const commit of readCommits(root, shas)) {
     const result = inspectCommit(commit, seen);
-    result.short = shortSha(root, sha) ?? sha.slice(0, 7);
+    result.short = commit.short;
     const red = result.problems.some((p) => p.level === 'red');
     const warn = result.problems.some((p) => p.level === 'warn');
     result.level = red ? 'red' : warn ? 'warn' : 'ok';
