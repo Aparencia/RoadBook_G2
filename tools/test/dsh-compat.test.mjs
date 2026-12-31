@@ -9,7 +9,7 @@ test('单一安装入口声明 DSH 兼容范围，客户端不另装 bundle', ()
   const pkg = JSON.parse(fs.readFileSync(scriptPath('../plugin/roadbook-2g/package.json'), 'utf8'));
   assert.equal(pkg.engines.dsh, '^0.4.0-alpha.1');
   assert.equal(pkg.dsh.bundle.patch, './cordis.patch.yml');
-  for (const name of ['preview', 'trace']) {
+  for (const name of ['preview', 'trace', 'sync']) {
     const sub = JSON.parse(fs.readFileSync(scriptPath('../plugin/roadbook-2g/'+name+'/package.json'), 'utf8'));
     assert.equal(sub.engines.dsh,pkg.engines.dsh);
     assert.equal(sub.dsh.bundle,undefined);

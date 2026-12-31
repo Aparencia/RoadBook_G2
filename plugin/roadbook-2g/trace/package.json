@@ -1,6 +1,6 @@
 {
   "name": "roadbook-2g-trace",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "description": "Left-sidebar entry that reads the RoadBook 2G trace (seven-stage route, gate readings, earlier rounds) from `node tools/trace.mjs --json`.",

@@ -20,8 +20,10 @@ node_modules/
 plugin/roadbook-2g/node_modules/*
 !plugin/roadbook-2g/node_modules/roadbook-2g-preview/
 !plugin/roadbook-2g/node_modules/roadbook-2g-trace/
+!plugin/roadbook-2g/node_modules/roadbook-2g-sync/
 !plugin/roadbook-2g/node_modules/roadbook-2g-preview/**
 !plugin/roadbook-2g/node_modules/roadbook-2g-trace/**
+!plugin/roadbook-2g/node_modules/roadbook-2g-sync/**
 
 # 编辑器与系统杂物
 *.tmp

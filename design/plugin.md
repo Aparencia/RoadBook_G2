@@ -1,6 +1,6 @@
 # 本机 DSH 插件：roadbook-2g
 
-> R-009 留存设计；R-014 收尾（第 9 节）扩展为统一包七行。实现位于 [`plugin/roadbook-2g/`](../plugin/roadbook-2g/README.md)；本文记录真实宿主契约、生命周期、核心加载判定、扩展接入方式与真机证据。
+> R-009 留存设计；R-014 收尾（第 9 节）扩展为统一包七行；R-019 之后新增默认关闭的第八行 Sync 页面（`roadbook-2g@0.4.0`，见包内 README 与 sync/README.md）。实现位于 [`plugin/roadbook-2g/`](../plugin/roadbook-2g/README.md)；本文记录真实宿主契约、生命周期、核心加载判定、扩展接入方式与真机证据。
 
 ## 1. 范围与不做什么
 

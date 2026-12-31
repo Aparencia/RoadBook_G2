@@ -21,8 +21,9 @@ test('R-009 bundle：package.json 是私有纯 ESM 本地包，仅两个第一�
   assert.equal(pkg.engines?.dsh, '^0.4.0-alpha.1');
   assert.deepEqual(pkg.dependencies, {
     'roadbook-2g-preview': 'file:./preview',
+    'roadbook-2g-sync': 'file:./sync',
     'roadbook-2g-trace': 'file:./trace',
-  }, 'R-016：根包只声明两个第一方 bundle 子插件依赖');
+  }, 'R-016/R-019：根包只声明三个第一方 bundle 子插件依赖');
   assert.equal(pkg.devDependencies, undefined);
   assert.equal(pkg.scripts, undefined);
   assert.equal(pkg.dsh?.client, undefined, '根包不装客户端 UI；客户端清单在 preview/trace 的嵌套 package.json');
@@ -33,7 +34,7 @@ test('R-009 bundle：package.json 是私有纯 ESM 本地包，仅两个第一�
     const rel = value.replace(/^\.\//, '').replace('*', 'zh');
     assert.ok(fs.existsSync(path.join(pkgDir, rel)), `export 目标不存在：${value}`);
   }
-  for (const required of ['index.js', 'clarify.js', 'diagram.js', 'cordis.patch.yml', 'lib', 'skills', 'locale', 'icon.svg', 'docs', 'README.md', 'tools', 'preview', 'review', 'trace']) {
+  for (const required of ['index.js', 'clarify.js', 'diagram.js', 'cordis.patch.yml', 'lib', 'skills', 'locale', 'icon.svg', 'docs', 'README.md', 'tools', 'preview', 'review', 'trace', 'sync']) {
     assert.ok(pkg.files?.includes(required), `files 缺 ${required}`);
   }
   for (const required of ['index.js', 'clarify.js', 'diagram.js', 'cordis.patch.yml', 'lib/skills.mjs', 'skills/roadbook/SKILL.md', 'skills/roadbook-clarify/SKILL.md', 'skills/roadbook-diagram/SKILL.md', 'locale/zh.json', 'locale/en.json', 'icon.svg', 'docs/DETAIL.md', 'README.md']) {
@@ -41,7 +42,7 @@ test('R-009 bundle：package.json 是私有纯 ESM 本地包，仅两个第一�
   }
 });
 
-test('R-009 bundle：cordis.patch.yml 七行保留原行 ID，preview/trace 用 bundle 子包名', () => {
+test('R-009 bundle：cordis.patch.yml 八行保留原行 ID，preview/trace/sync 用 bundle 子包名', () => {
   const yaml = readText('cordis.patch.yml');
   assert.match(yaml, /^-\s+insert:\s*$/m);
   const rows = [...yaml.matchAll(/^\s{4}-\s+id:\s*(\S+)\s*\n\s{6}name:\s*(\S+)/gm)].map((match) => [match[1], match[2]]);
@@ -53,9 +54,10 @@ test('R-009 bundle：cordis.patch.yml 七行保留原行 ID，preview/trace 用 
     ['roadbook-2g-preview', 'roadbook-2g-preview'],
     ['roadbook-2g-review', 'roadbook-2g/review'],
     ['roadbook-2g-trace', 'roadbook-2g-trace'],
+    ['roadbook-2g-sync', 'roadbook-2g-sync'],
   ]);
   assert.doesNotMatch(yaml.split("    - id: roadbook-2g-tools")[0], /disabled\s*:\s*true|enabled\s*:\s*false/, '三行默认启用，可独立关');
-  assert.equal((yaml.match(/\bid:\s*/g) ?? []).length, 7);
+  assert.equal((yaml.match(/\bid:\s*/g) ?? []).length, 8);
 });
 
 test('R-009 bundle：中英 locale、三行图标保留与插件 README/DETAIL 有效且有实质内容', () => {

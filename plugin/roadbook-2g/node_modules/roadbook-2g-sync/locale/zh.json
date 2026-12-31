@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "RoadBook 同步",
+    "description": "左栏常驻入口，打开 RoadBook Sync 页面：展示 `node tools/sync.mjs doctor --json` 的本机依赖诊断，填写源/目标 profile 与会话后可预演 plan，显式确认后执行 apply 迁移或按运行号 rollback 回滚。所有写入只通过受信 RoadBook 工作树里的 Sync CLI，页面不直接改文件；apply 与 rollback 需要显式勾选确认。本行默认关闭，启用后才注册页面与路由；关闭它只移除本行入口与页面（当前 desktop 已注册客户端槽位未随刷新移除的宿主边界见 design/plugin.md §10.3）。"
+  }
+}

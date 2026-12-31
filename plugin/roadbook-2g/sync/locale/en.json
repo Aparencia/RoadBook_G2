@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "RoadBook Sync",
+    "description": "A persistent left-sidebar entry that opens the RoadBook Sync panel: it shows doctor diagnostics from `node tools/sync.mjs doctor --json`, lets you enter source and target profiles plus a session, preview a plan, and explicitly confirm apply or rollback by runId. All writes stay inside the Sync CLI of the trusted RoadBook checkout; the page never edits files itself, and apply and rollback each require an explicit confirmation. This row is disabled by default; enabling it registers the page and routes, and turning it off removes only its sidebar entry and page (the desktop host boundary for client slots after refresh is described in design/plugin.md §10.3)."
+  }
+}

@@ -1,10 +1,10 @@
 # RoadBook 2G
 
-**v0.18.0 · 2026-12-31**　R-019 本地实验性 RoadBook Sync 发布：新增 `tools/sync.mjs` 与 `tools/sync-local.mjs`，在 Windows 本机把纯文本会话在 DSH v4 与 Codex rollout 之间显式迁移（doctor/plan/apply/rollback、备份/幂等/锁/回滚、严格拒绝不支持内容与版本漂移）。四轮独立审查 must-fix 0；R4-S1/R4-S2/R4-N1 记非阻断遗留，真实 DSH/Codex 可见性与续聊（验收 5）仍待人验；R-020 自推进讨论稿移至 `docs/discussions/R-020.md`（draft，未批准）。插件仍为本地 bundle `roadbook-2g@0.3.0`（七行独立开关、原行 ID），仅自用不对外分发。[版本记录与回滚](CHANGELOG.md)
+**v0.18.0 · 2026-12-31**　R-019 本地实验性 RoadBook Sync 发布：新增 `tools/sync.mjs` 与 `tools/sync-local.mjs`，在 Windows 本机把纯文本会话在 DSH v4 与 Codex rollout 之间显式迁移（doctor/plan/apply/rollback、备份/幂等/锁/回滚、严格拒绝不支持内容与版本漂移）。四轮独立审查 must-fix 0；R4-S1/R4-S2/R4-N1 记非阻断遗留，真实 DSH/Codex 可见性与续聊（验收 5）仍待人验；R-020 自推进讨论稿移至 `docs/discussions/R-020.md`（draft，未批准）。插件为本地 bundle `roadbook-2g@0.4.0`（八行独立开关、原行 ID，新增默认关闭的 Sync 页面行），仅自用不对外分发。[版本记录与回滚](CHANGELOG.md)
 
 ## R-019 本机实验性 Sync（v0.18.0 发布，宿主续聊待人验）
 
-Windows / Node 26，单会话纯文本 DSH v4 ↔ Codex rollout。运行 `node tools/sync.mjs doctor --json` 核对版本与路径，再按[隔离演练、预演和回滚说明](design/sync.md)操作。只创建新会话，已有路径拒绝覆盖。无法确认的嵌套内容（含 `thread_settings` 可选字段与 `meta.source` 畸形值）一律拒绝；失败时按 `cleanup` 的 warning、真实路径与目录项核查后再重试。备份记录在目标 `.roadbook-sync` 下。宿主版本漂移默认拒绝。已随 v0.18.0 发布为实验性 CLI，未接入七行插件；桌面可见性与真实续聊（验收 5）仍待人验，不把接口成功当作真实宿主可用。R4-S1/R4-S2/R4-N1 为已知非阻断遗留（见 IDEAS）。
+Windows / Node 26，单会话纯文本 DSH v4 ↔ Codex rollout。运行 `node tools/sync.mjs doctor --json` 核对版本与路径，再按[隔离演练、预演和回滚说明](design/sync.md)操作。只创建新会话，已有路径拒绝覆盖。无法确认的嵌套内容（含 `thread_settings` 可选字段与 `meta.source` 畸形值）一律拒绝；失败时按 `cleanup` 的 warning、真实路径与目录项核查后再重试。备份记录在目标 `.roadbook-sync` 下。宿主版本漂移默认拒绝。已随 v0.18.0 发布为实验性 CLI；统一插件另提供默认关闭的第八行「同步」页面（只桥接受信工作树的 Sync CLI），桌面可见性与真实续聊（验收 5）仍待人验，不把接口成功当作真实宿主可用。R4-S1/R4-S2/R4-N1 为已知非阻断遗留（见 IDEAS）。
 
 ## 这是什么
 
@@ -52,7 +52,7 @@ v1 工具入口覆盖 13 读和 6 写，读成功退出 0，业务失败退出 1
 
 ## R-014 收尾：统一插件包（v0.14.0）
 
-R-010 之后新增的 Tools、Preview、Review 与原独立「RoadBook 圈迹」已并入主包 `plugin/roadbook-2g/`（`0.3.0`），一个安装入口、七行独立开关：核心、澄清、图导、Tools（默认只读）、Preview、Review（默认关闭）、圈迹。R-016 把 Preview/圈迹改为 bundle 子插件行（裸包名 `roadbook-2g-preview`、`roadbook-2g-trace`），宿主按 DSH 同口径可解析两行的中英本地化标题、描述与图标；用户 2026-12-27 确认刷新后插件页两行显示正常（未附截图）；仍是同一入口、七行、原行 ID 与独立开关。本机 DSH 0.4.0-rc.1 宿主装载、逐行开关、槽位注册与工具可见性（`Tool.listTools` 含 `roadbook_query`、无写/审查工具）已有记录；关闭 Preview/Trace 行后已注册客户端槽位未随刷新移除（R-014 记录本轮未复现），记为 DSH 客户端边界留待后续/用户验收；预览实际交互、完整 R-012 PTC 写/复原与 Review 真机流程保留未验边界。宿主契约、备份回退与证据分层见 [design/plugin.md](design/plugin.md) §9–§10 与 `STATE.md`；审查记录见 `git show c734b8a39fb54c0af3e063badd87621ebfaadefb:R-014/review.md` 与 `docs/reviews/R-016.md`。插件仍只自用，不对外分发。
+R-010 之后新增的 Tools、Preview、Review 与原独立「RoadBook 圈迹」已并入主包 `plugin/roadbook-2g/`（`0.4.0`），一个安装入口、八行独立开关：核心、澄清、图导、Tools（默认只读）、Preview、Review（默认关闭）、圈迹、Sync（默认关闭）。R-016 把 Preview/圈迹改为 bundle 子插件行（裸包名 `roadbook-2g-preview`、`roadbook-2g-trace`），宿主按 DSH 同口径可解析两行的中英本地化标题、描述与图标；用户 2026-12-27 确认刷新后插件页两行显示正常（未附截图）；仍是同一入口、七行、原行 ID 与独立开关。本机 DSH 0.4.0-rc.1 宿主装载、逐行开关、槽位注册与工具可见性（`Tool.listTools` 含 `roadbook_query`、无写/审查工具）已有记录；关闭 Preview/Trace 行后已注册客户端槽位未随刷新移除（R-014 记录本轮未复现），记为 DSH 客户端边界留待后续/用户验收；预览实际交互、完整 R-012 PTC 写/复原与 Review 真机流程保留未验边界。宿主契约、备份回退与证据分层见 [design/plugin.md](design/plugin.md) §9–§10 与 `STATE.md`；审查记录见 `git show c734b8a39fb54c0af3e063badd87621ebfaadefb:R-014/review.md` 与 `docs/reviews/R-016.md`。插件仍只自用，不对外分发。
 
 ## 单任务 A1（本地试点）
 
@@ -206,8 +206,8 @@ node tools/release.mjs check --tag v0.3.0 --reviewed-head bb2c6c0 --bundle .git/
 - [`design/docs.md`](<design/docs.md>) —— 项目文档管理：七槽位、认领制、tag 即整合证明
 - [`design/diagrams.md`](<design/diagrams.md>) —— 图导：按阶段选图、`## 图示` 写法、留存与机器判不了什么
 - [`design/requirements/`](<design/requirements/>) —— 需求澄清：三档启用、四份初始问卷包、可选标准工程手段与记录约定
-- [`design/plugin.md`](<design/plugin.md>) —— 本机 DSH 插件：宿主契约、三行生命周期、自动加载判定、R-014 收尾的统一包七行与 R-016 子插件元数据修复及真机验证记录
-- [`plugin/roadbook-2g/`](<plugin/roadbook-2g/README.md>) —— 自用 DSH 统一 bundle：核心、澄清、图导、Tools、Preview、Review、圈迹七行独立开关；零第三方运行时依赖
+- [`design/plugin.md`](<design/plugin.md>) —— 本机 DSH 插件：宿主契约、三行生命周期、自动加载判定、R-014 收尾的统一包七行与 R-016 子插件元数据修复、R-019 第八行 Sync 页面及真机验证记录
+- [`plugin/roadbook-2g/`](<plugin/roadbook-2g/README.md>) —— 自用 DSH 统一 bundle：核心、澄清、图导、Tools、Preview、Review、圈迹、Sync 八行独立开关；零第三方运行时依赖
 - [`tools/`](<tools/>) —— 回执工具、gate、流程入口与契约测试
 - [`cards/`](<cards/>) —— 五张流程卡：需求澄清 / 需求范围 / 分批编码 / 代码审查 / 归档交付（2-1 / 2-2 / 4-1 / 4-2 / 5-1）
 - `docs/specs/`、`docs/reviews/` —— 当前圈的过程文档，发布前整合删除

@@ -1,14 +1,14 @@
 # roadbook-2g · RoadBook 2G 本机 DSH 插件
 
-本目录是**自用、私有、零第三方运行时依赖**的 DSH 本地 bundle（`roadbook-2g`，版本 `0.3.0`）。R-009 建立了核心行；R-014 收尾把 R-010 之后新增的 Tools（R-012）、Preview 与 Review（R-014）以及原独立的「RoadBook 圈迹」收进同一包：**一个安装入口、统一版本、七行独立开关**。R-016 把 Preview 与圈迹改为 DSH bundle 子插件行（裸包名 `roadbook-2g-preview`、`roadbook-2g-trace`），让插件页读取两行的中英本地化标题、描述与图标；仍是同一入口、七行、原行 ID 与独立开关。面向 Windows + DSH `0.4.0-rc.1`（`engines.dsh: ^0.4.0-alpha.1`，Node `>=22.0.0`）。本机实查与真机证据边界见 `design/plugin.md` 第 9、10 节与 `STATE.md`。
+本目录是**自用、私有、零第三方运行时依赖**的 DSH 本地 bundle（`roadbook-2g`，版本 `0.4.0`）。R-009 建立了核心行；R-014 收尾把 R-010 之后新增的 Tools（R-012）、Preview 与 Review（R-014）以及原独立的「RoadBook 圈迹」收进同一包；R-019 之后新增第八行 Sync（默认关闭），仍是**一个安装入口、统一版本、八行独立开关**。R-016 把 Preview 与圈迹改为 DSH bundle 子插件行（裸包名 `roadbook-2g-preview`、`roadbook-2g-trace`），同步行同样以裸包名 `roadbook-2g-sync` 挂载，让插件页读取三行的中英本地化标题、描述与图标；原七行 ID 与独立开关不变。面向 Windows + DSH `0.4.0-rc.1`（`engines.dsh: ^0.4.0-alpha.1`，Node `>=22.0.0`）。本机实查与真机证据边界见 `design/plugin.md` 第 9、10 节与 `STATE.md`。
 
 > 边界：核心、澄清、图导只注入指导，不拦截或改写工具、不写目标项目、不建缓存/遥测/定时器/独立常驻服务。Tools 默认只读；Review 默认关闭；Preview 与圈迹只读，不上传、不加载远程资源。整套插件不对外发布或分发，不安装第三方依赖。
 
-## 七行分别做什么
+## 八行分别做什么
 
-七行由 DSH 原生 bundle 机制平铺显示在 Plugins 列表（不承诺管理器显示树状层级），每行可以单独启用或关闭。
+八行由 DSH 原生 bundle 机制平铺显示在 Plugins 列表（不承诺管理器显示树状层级），每行可以单独启用或关闭。
 
-Preview 与 Trace 两行以裸包子包名挂载（`roadbook-2g-preview`、`roadbook-2g-trace`）。根包 `dependencies` 以 `file:./preview` / `file:./trace` 声明两个第一方内部子包，DSH `0.4.0-rc.1` 的 bundle 子插件机制把这两个行名绑定到 bundle 内的 `node_modules/roadbook-2g-preview`、`node_modules/roadbook-2g-trace` 转发包。转发包只含清单、中英 `locale`、`icon.svg` 与入口转发（Host 入口转到 `../../preview/index.js` / `../../trace/index.js`，`./client` 指向规范目录的 `client.js`），不复制运行代码；因此宿主 `readPluginMeta` 可按包名读取这两行的本地化标题、描述与图标，客户端仍加载同一份 `preview/client.js` / `trace/client.js`。这两个 `node_modules` 子目录是随仓库提交的第一方源码（`.gitignore` 例外），不是 pnpm 安装产物；不要在 bundle 目录执行包管理器安装。证据边界见 `design/plugin.md` 第 10 节。
+Preview、Trace 与 Sync 三行以裸包子包名挂载（`roadbook-2g-preview`、`roadbook-2g-trace`、`roadbook-2g-sync`）。根包 `dependencies` 以 `file:./preview` / `file:./trace` / `file:./sync` 声明三个第一方内部子包，DSH `0.4.0-rc.1` 的 bundle 子插件机制把这三个行名绑定到 bundle 内的 `node_modules/roadbook-2g-preview`、`node_modules/roadbook-2g-trace`、`node_modules/roadbook-2g-sync` 转发包。转发包只含清单、中英 `locale`、`icon.svg` 与入口转发（Host 入口转到 `../../preview/index.js` / `../../trace/index.js`，`./client` 指向规范目录的 `client.js`），不复制运行代码；因此宿主 `readPluginMeta` 可按包名读取这三行的本地化标题、描述与图标，客户端仍加载同一份 `preview/client.js` / `trace/client.js` / `sync/client.js`。这三个 `node_modules` 子目录是随仓库提交的第一方源码（`.gitignore` 例外），不是 pnpm 安装产物；不要在 bundle 目录执行包管理器安装。证据边界见 `design/plugin.md` 第 10 节。
 
 | 插件行 id | patch 里的模块 | 默认 | 作用与关闭效果 |
 | :-- | :-- | :--: | :-- |
@@ -19,6 +19,7 @@ Preview 与 Trace 两行以裸包子包名挂载（`roadbook-2g-preview`、`road
 | `roadbook-2g-preview` | `roadbook-2g-preview`（内部子包；Host 规范入口 `preview/index.js`、客户端 `preview/client.js`） | 启用，可独立关闭 | 向右栏文档查看器注册只读的「RoadBook · 图文」Markdown 预览扩展；只接收宿主交付的当前项目文档，不扫描磁盘、不加载远程资源。关闭行会在宿主侧停用本扩展；当前 desktop 页面已注册的客户端槽位未随刷新移除（见 `design/plugin.md` §10.3），原生文档查看器不受影响。 |
 | `roadbook-2g-review` | `roadbook-2g/review` | **默认关闭** | 仅当行启用、`config.enabled: true` 且给出绝对 `config.roadbookRoot` 时注册 `roadbook_review_handoff`。普通 Git 项目返回 `NO_ADAPTER`；关闭后不注册任何工具。 |
 | `roadbook-2g-trace` | `roadbook-2g-trace`（内部子包；Host 规范入口 `trace/index.js`、客户端 `trace/client.js`） | 启用，可独立关闭 | 左栏「RoadBook 圈迹」入口与只读页：Host 在可信 RoadBook 工作树执行 `node tools/trace.mjs --json`，展示当前圈七段、门禁读数与历史圈；页面不解析 git、不写仓库。关闭行会在宿主侧停用入口、页面与只读路由；当前 desktop 页面已注册的客户端槽位未随刷新移除（见 `design/plugin.md` §10.3）。 |
+| `roadbook-2g-sync` | `roadbook-2g-sync`（内部子包；Host 规范入口 `sync/index.js`、客户端 `sync/client.js`） | **默认关闭** | 左栏「同步」入口与页面：Host 在可信 RoadBook 工作树执行 `node tools/sync.mjs --json`，展示 doctor/plan，并在显式确认后执行 apply 或 rollback；页面不直接读写 profile。关闭行会在宿主侧停用入口、页面与四条路由；当前 desktop 页面已注册的客户端槽位未随刷新移除（见 `design/plugin.md` §10.3）。 |
 
 `preview` 与 `trace` 的规范目录仍各有一份嵌套 `package.json`（客户端清单与原始资源），另有上文的 bundle 内转发子包负责裸包名解析与元数据读取；这几份清单都不是可单独安装的 bundle。`tools` 与 `review` 直接使用根包的 `exports`。
 
@@ -48,11 +49,12 @@ Preview 与 Trace 两行以裸包子包名挂载（`roadbook-2g-preview`、`road
 - **`roadbook-2g-tools`**：`allowWrites` 缺省 `false`（只读）；只有布尔 `true` 才注册 `roadbook_write`，对整个 profile 的可见会话生效，写测试只在隔离副本使用，验后立即恢复 `false`。`roadbookRoot` 可省；省略时取本 bundle 所在 checkout 根（当前布局下即 `plugin/roadbook-2g/../../..`），移动或复制安装后需要显式给绝对路径。项目必须有 `AGENTS.md`、`STATE.md`、`tools/roadbook.mjs` 与一致的 `tools/contracts/roadbook.v1.json`；`gate.check` 的自定义测试目录只能是安装端 `tools/test`。Git hook 与测试会执行本机代码，只对可信工作树使用。详见 [tools/README.md](tools/README.md) 与 [tools/ACCEPTANCE.md](tools/ACCEPTANCE.md)。
 - **`roadbook-2g-review`**：行默认 `disabled: true`，配置 `enabled: false`、`roadbookRoot: ""`；两项都满足才注册工具。只支持本机含 RoadBook 工具与需求单的工作树根目录，普通 Git 项目返回 `NO_ADAPTER`；不自动触发，只在显式交接时按卡 4-2 派发全新上下文审查，人裁决修复与复审，禁止自动合并/发布/打标签。详见 [review/README.md](review/README.md)。
 - **`roadbook-2g-preview` / `roadbook-2g-trace`**：无配置；预览器与圈迹页面只走宿主公开接口。详见 [preview/README.md](preview/README.md)、[trace/README.md](trace/README.md)。
+- **`roadbook-2g-sync`**：默认关闭，无额外配置项；启用行才注册左栏入口、页面与四条路由。页面只把绝对路径与显式确认字段交给受信工作树的 `tools/sync.mjs`；`apply` / `rollback` 缺 `confirm: true` 会被 Host 以 400 `CONFIRM_REQUIRED` 拒绝，且不会执行 CLI。详见 [sync/README.md](sync/README.md)。
 
 ## 安装、停用、卸载与回退
 
-- **安装**：在 DSH 里用 `plugin_manager` 的 `install_bundle` 指向本目录绝对路径，或在 **Plugins** 界面添加这个本地插件目录。**不要再单独安装** `plugin/roadbook-2g-tools`、`plugin/roadbook-2g-preview`、`plugin/roadbook-2g-review` 或旧圈迹视图插件；这些独立包已并入本 bundle。安装后 `list_plugins` 应出现 `include:roadbook-2g`、`-clarify`、`-diagram`、`-tools`、`-preview`、`-review`、`-trace` 七行，只有 `-review` 默认关闭；`-preview` 与 `-trace` 的 `moduleName` 分别为 `roadbook-2g-preview`、`roadbook-2g-trace`。以后升级只需对根包目录重载或重新启用根行。**本包仅支持从本工作树以本地目录/link 安装**：DSH 直接读取该目录，两个第一方转发子包必须留在 `plugin/roadbook-2g/node_modules/`；本包不是 npm 发布物，`npm pack` 不会包含 `node_modules` 下的转发子包，故不支持从 tarball 安装，也不要在包目录执行 `pnpm install`。
-- **停用**：在 DSH Plugins 里关闭对应行，或让 `plugin_manager set_plugin` 切到 `enabled: false`。关闭 `roadbook-2g-clarify`/`-diagram` 只移除各自 skill；关闭核心行移除 `roadbook`、自动注入与常驻提示；关闭 `-tools` 移除查询工具（若 `allowWrites:true` 同时移除写工具）；关闭 `-review` 移除交接工具；关闭 `-preview`/`-trace` 在宿主侧停用对应行，但当前 desktop 页面已注册的客户端槽位未随刷新移除（见 `design/plugin.md` §10.3）。恢复时重新启用该行；HMR/重新启用会触发 profile recomposition。
+- **安装**：在 DSH 里用 `plugin_manager` 的 `install_bundle` 指向本目录绝对路径，或在 **Plugins** 界面添加这个本地插件目录。**不要再单独安装** `plugin/roadbook-2g-tools`、`plugin/roadbook-2g-preview`、`plugin/roadbook-2g-review` 或旧圈迹视图插件；这些独立包已并入本 bundle。安装后 `list_plugins` 应出现 `include:roadbook-2g`、`-clarify`、`-diagram`、`-tools`、`-preview`、`-review`、`-trace`、`-sync` 八行，只有 `-review` 与 `-sync` 默认关闭；`-preview`、`-trace` 与 `-sync` 的 `moduleName` 分别为 `roadbook-2g-preview`、`roadbook-2g-trace`、`roadbook-2g-sync`。以后升级只需对根包目录重载或重新启用根行。**本包仅支持从本工作树以本地目录/link 安装**：DSH 直接读取该目录，三个第一方转发子包必须留在 `plugin/roadbook-2g/node_modules/`；本包不是 npm 发布物，`npm pack` 不会包含 `node_modules` 下的转发子包，故不支持从 tarball 安装，也不要在包目录执行 `pnpm install`。
+- **停用**：在 DSH Plugins 里关闭对应行，或让 `plugin_manager set_plugin` 切到 `enabled: false`。关闭 `roadbook-2g-clarify`/`-diagram` 只移除各自 skill；关闭核心行移除 `roadbook`、自动注入与常驻提示；关闭 `-tools` 移除查询工具（若 `allowWrites:true` 同时移除写工具）；关闭 `-review` 移除交接工具；关闭 `-preview`/`-trace`/`-sync` 在宿主侧停用对应行，但当前 desktop 页面已注册的客户端槽位未随刷新移除（见 `design/plugin.md` §10.3）。恢复时重新启用该行；HMR/重新启用会触发 profile recomposition。
 - **卸载**：用 Plugins 界面或 `plugin_manager remove_bundle` 移除本 bundle。插件无自有持久状态、无缓存/定时器/外部文件；审查日志位于目标仓库实际 Git 目录 `roadbook-review/`，卸载不删除它们。卸载只删除 profile 里的插件登记/链接，不改 RoadBook 仓库或目标项目。
 - **回退**：重新指向本目录安装即可；没有数据库迁移或外部状态需要清理。变更配置后按宿主行为重新启用行/重载使其生效。R-014 收尾前的旧圈迹插件备份、移除登记与恢复步骤见 `design/plugin.md` 第 9 节；R-016 子插件改动的回退见第 10 节。
 
@@ -66,6 +68,6 @@ Preview 与 Trace 两行以裸包子包名挂载（`roadbook-2g-preview`、`road
 
 ## 本地验证与已知限制
 
-- 离线契约测试在仓库 `tools/test/plugin-*.test.mjs`、`preview.test.mjs`、`review-loop.test.mjs`、`dsh-compat.test.mjs`；`node tools/gate.mjs` 是仓库完成口径。R-016 的契约测试按 DSH `readPluginMeta` 的解析方式检查七行模块名可解析出 locale 与图标、两个转发子包与规范目录同源。离线测试不替代真实宿主安装；真机装载、七行开关、槽位与工具可见性证据记在 RoadBook 的审查单与 `STATE.md`；用户 2026-12-27 已确认刷新后插件页两行本地化标题/描述/图标显示正常（未附截图）；关闭行后客户端槽位未随刷新移除已记为 DSH 客户端边界，留待后续/用户验收。
-- 本包七个组件都只是本机自用：核心/澄清/图导只注入指导；工具只服务本机 RoadBook 工作树；预览器只覆盖常见 Mermaid 子集；审查需显式启用且不自动启动；圈迹只读派生。没有对外分发、遥测、自动发布或独立常驻服务；R-015 Sync 预研不在本包内。
+- 离线契约测试在仓库 `tools/test/plugin-*.test.mjs`、`preview.test.mjs`、`review-loop.test.mjs`、`dsh-compat.test.mjs`；`node tools/gate.mjs` 是仓库完成口径。R-016/R-019 的契约测试按 DSH `readPluginMeta` 的解析方式检查八行模块名可解析出 locale 与图标、三个转发子包与规范目录同源。离线测试不替代真实宿主安装；真机装载、七行开关、槽位与工具可见性证据记在 RoadBook 的审查单与 `STATE.md`；用户 2026-12-27 已确认刷新后插件页两行本地化标题/描述/图标显示正常（未附截图）；关闭行后客户端槽位未随刷新移除已记为 DSH 客户端边界，留待后续/用户验收。
+- 本包八个组件都只是本机自用：核心/澄清/图导只注入指导；工具只服务本机 RoadBook 工作树；预览器只覆盖常见 Mermaid 子集；审查需显式启用且不自动启动；圈迹只读派生；同步页面默认关闭，只桥接受信工作树的 `tools/sync.mjs`，不直接读写 profile。没有对外分发、遥测、自动发布或独立常驻服务；R-019 验收 5 真实宿主续聊仍待人验。
 - 若真实新会话的模型上下文无法由当前自动化工具读取，验收会明确标为“由人新会话确认/未机验”，不以离线测试冒充实机。

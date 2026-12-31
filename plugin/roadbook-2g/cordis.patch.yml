@@ -23,3 +23,6 @@
         roadbookRoot: ""
     - id: roadbook-2g-trace
       name: roadbook-2g-trace
+    - id: roadbook-2g-sync
+      name: roadbook-2g-sync
+      disabled: true

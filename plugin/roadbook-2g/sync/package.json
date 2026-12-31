@@ -1,0 +1,28 @@
+{
+  "name": "roadbook-2g-sync",
+  "version": "0.4.0",
+  "private": true,
+  "type": "module",
+  "description": "Left-sidebar panel that drives RoadBook 2G Sync (doctor, plan, explicit apply and rollback) through tools/sync.mjs.",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-slots"
+      ]
+    }
+  },
+  "engines": {
+    "dsh": "^0.4.0-alpha.1",
+    "node": ">=22.0.0"
+  }
+}

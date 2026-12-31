@@ -1,4 +1,4 @@
-// tools/test/plugin-unified.test.mjs · R-014 收尾 + R-016：一个本地 bundle、七行独立开关与可读元数据
+// tools/test/plugin-unified.test.mjs · R-014 收尾 + R-016 + R-019：一个本地 bundle、八行独立开关与可读元数据
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -27,11 +27,13 @@ const ROWS = [
   ['roadbook-2g-preview', 'roadbook-2g-preview'],
   ['roadbook-2g-review', 'roadbook-2g/review'],
   ['roadbook-2g-trace', 'roadbook-2g-trace'],
+  ['roadbook-2g-sync', 'roadbook-2g-sync'],
 ];
-const PARTS = ['', 'clarify', 'diagram', 'tools', 'preview', 'review', 'trace'];
+const PARTS = ['', 'clarify', 'diagram', 'tools', 'preview', 'review', 'trace', 'sync'];
 const FORWARDERS = {
   'roadbook-2g-preview': 'preview',
   'roadbook-2g-trace': 'trace',
+  'roadbook-2g-sync': 'sync',
 };
 
 function inventory(dir, prefix = '') {
@@ -44,19 +46,20 @@ function inventory(dir, prefix = '') {
   return entries.sort();
 }
 
-test('统一包：唯一安装入口、七行顺序与默认值、统一版本与单一源码目录', () => {
+test('统一包：唯一安装入口、八行顺序与默认值、统一版本与单一源码目录', () => {
   const pkg = readJson('package.json');
   assert.equal(pkg.name, 'roadbook-2g');
-  assert.equal(pkg.version, '0.3.0');
+  assert.equal(pkg.version, '0.4.0');
   assert.equal(pkg.dsh?.bundle?.patch, './cordis.patch.yml');
   assert.equal(pkg.dsh?.client, undefined, '客户端清单在 preview/trace 的嵌套 package.json');
   assert.deepEqual(pkg.dependencies, {
     'roadbook-2g-preview': 'file:./preview',
+    'roadbook-2g-sync': 'file:./sync',
     'roadbook-2g-trace': 'file:./trace',
-  }, '只声明两个第一方内部子包，供 DSH bundle 子插件机制绑定裸包名');
+  }, '只声明三个第一方内部子包，供 DSH bundle 子插件机制绑定裸包名');
   assert.equal(pkg.devDependencies, undefined);
   assert.equal(pkg.scripts, undefined);
-  for (const part of ['tools', 'preview', 'review', 'trace']) {
+  for (const part of ['tools', 'preview', 'review', 'trace', 'sync']) {
     assert.ok(pkg.files.includes(part), `files 缺 ${part}`);
   }
   assert.equal(
@@ -79,12 +82,15 @@ test('统一包：唯一安装入口、七行顺序与默认值、统一版本�
 
   const rows = parseRows(read('cordis.patch.yml'));
   assert.deepEqual(rows.map((row) => [row.id, row.name]), ROWS);
-  assert.equal(new Set(rows.map((row) => row.id)).size, 7);
+  assert.equal(new Set(rows.map((row) => row.id)).size, 8);
   for (const row of rows) {
     if (row.id === 'roadbook-2g-review') {
       assert.match(row.body, /^\s{6}disabled: true$/m, '审查行默认禁用');
       assert.match(row.body, /^\s{8}enabled: false$/m, '审查入口配置默认关闭');
       assert.match(row.body, /^\s{8}roadbookRoot: ""$/m, '审查根目录默认留空');
+    } else if (row.id === 'roadbook-2g-sync') {
+      assert.match(row.body, /^\s{6}disabled: true$/m, '同步行默认关闭');
+      assert.doesNotMatch(row.body, /enabled: false/, '同步行通过行开关启用，不额外要求配置');
     } else {
       assert.doesNotMatch(row.body, /^\s+disabled: true$/m, `${row.id} 应默认启用`);
       assert.doesNotMatch(row.body, /enabled: false/, `${row.id} 不应关闭`);
@@ -93,7 +99,7 @@ test('统一包：唯一安装入口、七行顺序与默认值、统一版本�
   assert.match(rows[3].body, /^\s{8}allowWrites: false$/m, '工具行默认只读');
   assert.doesNotMatch(rows[3].body, /allowWrites: true/);
 
-  for (const part of ['preview', 'trace']) {
+  for (const part of ['preview', 'trace', 'sync']) {
     const sub = readJson(`${part}/package.json`);
     assert.equal(sub.name, `roadbook-2g-${part}`);
     assert.equal(sub.version, pkg.version, `${part} 版本须与根包一致`);
@@ -119,7 +125,14 @@ test('统一包：唯一安装入口、七行顺序与默认值、统一版本�
     'roadbook-2g-trace/locale/en.json',
     'roadbook-2g-trace/locale/zh.json',
     'roadbook-2g-trace/package.json',
-  ].sort(), 'node_modules 只含两个第一方转发子包及其 5 个文件，不含第三方依赖、隐藏目录或额外残留');
+    'roadbook-2g-sync',
+    'roadbook-2g-sync/icon.svg',
+    'roadbook-2g-sync/index.js',
+    'roadbook-2g-sync/locale',
+    'roadbook-2g-sync/locale/en.json',
+    'roadbook-2g-sync/locale/zh.json',
+    'roadbook-2g-sync/package.json',
+  ].sort(), 'node_modules 只含三个第一方转发子包及其 5 个文件，不含第三方依赖、隐藏目录或额外残留');
   for (const [name, part] of Object.entries(FORWARDERS)) {
     const dir = path.join(pkgDir, 'node_modules', name);
     const fwd = readJson(`node_modules/${name}/package.json`);
@@ -148,14 +161,14 @@ test('统一包：唯一安装入口、七行顺序与默认值、统一版本�
     }
     const entry = read(`node_modules/${name}/index.js`);
     if (part === 'preview') assert.match(entry, /require\(['"]\.\.\/\.\.\/preview\/index\.js['"]\)/);
-    else assert.match(entry, /export \* from ['"]\.\.\/\.\.\/trace\/index\.js['"]/);
+    else assert.match(entry, new RegExp("export \\* from ['\"]\\.\\./\\.\\./" + part + "/index\\.js['\"]"));
   }
-  for (const part of ['tools', 'review']) {
+  for (const part of ['tools', 'review', 'sync']) {
     assert.ok(fs.existsSync(path.join(pkgDir, part, 'index.js')));
   }
 });
 
-test('统一包：七行 locale 与图标经行模块名可解析，preview/trace 行名为裸包名', () => {
+test('统一包：八行 locale 与图标经行模块名可解析，preview/trace/sync 行名为裸包名', () => {
   // DSH 0.4.0-rc.1 的 readPluginMeta 只接受裸包名/子路径：preview/trace 行改用裸包名
   // roadbook-2g-preview / roadbook-2g-trace，由根包声明的内部依赖绑定到 bundle 内子包；
   // 子包导出 locale/icon 且与规范目录逐字节一致。见 design/plugin.md 第 10 节。
@@ -194,13 +207,14 @@ test('统一包：七行 locale 与图标经行模块名可解析，preview/trac
         assert.ok(fs.existsSync(path.resolve(path.dirname(metaPath), meta.detail)), `${row.id} 的 detail 文件不存在：${meta.detail}`);
       }
     }
-    assert.equal(titles.size, 7, `${locale} 七行标题须各自可辨`);
+    assert.equal(titles.size, 8, `${locale} 八行标题须各自可辨`);
   }
   const readme = read('README.md');
-  for (const needle of ['一个安装入口', '七行', 'roadbook-2g-tools', 'roadbook-2g-preview', 'roadbook-2g-review', 'roadbook-2g-trace']) {
+  for (const needle of ['一个安装入口', '八行', 'roadbook-2g-tools', 'roadbook-2g-preview', 'roadbook-2g-review', 'roadbook-2g-trace', 'roadbook-2g-sync']) {
     assert.ok(readme.includes(needle), `统一包 README 缺 ${needle}`);
   }
   assert.ok(read('trace/README.md').includes('roadbook-2g-trace'));
+  assert.ok(read('sync/README.md').includes('roadbook-2g-sync'));
   assert.ok(read('docs/DETAIL.md').trim().length > 100);
 });
 
@@ -218,6 +232,7 @@ test('统一包：四个新入口可导入，且不声明仅宿主私有的 Conf
     ['tools/index.js', 'roadbook-2g-tools'],
     ['review/index.js', 'roadbook-2g-review'],
     ['trace/index.js', 'roadbook-2g-trace'],
+    ['sync/index.js', 'roadbook-2g-sync'],
   ]) {
     const mod = await import(`${pathToFileURL(path.join(pkgDir, file)).href}?t=${Date.now()}`);
     assert.equal(mod.name, expectedName, file);

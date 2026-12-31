@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "RoadBook 2G workflow",
-    "description": "Seven components for guidance, clarification, diagram planning, tools, preview, review and trace. The core only adds guidance. Tools default to read-only and review starts disabled."
+    "description": "Eight components for guidance, clarification, diagram planning, tools, preview, review, trace and sync. The core only adds guidance. Tools default to read-only; review and sync start disabled."
   }
 }

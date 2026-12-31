@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="RoadBook sync">
+  <rect width="64" height="64" rx="14" fill="#155e63"/>
+  <path d="M14 24h30l-8-8M14 24l8 8" fill="none" stroke="#ffffff" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M50 40H20l8 8M50 40l-8-8" fill="none" stroke="#9fe3d9" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="14" cy="24" r="3.4" fill="#ffd27a"/>
+  <circle cx="50" cy="40" r="3.4" fill="#ffd27a"/>
+</svg>

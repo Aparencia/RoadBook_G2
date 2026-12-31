@@ -1,7 +1,7 @@
 {
   "name": "roadbook-2g",
-  "version": "0.3.0",
-  "description": "RoadBook 2G local workflow bundle with independently switchable skills, tools, preview, review and trace.",
+  "version": "0.4.0",
+  "description": "RoadBook 2G local workflow bundle with independently switchable skills, tools, preview, review, trace and sync.",
   "private": true,
   "type": "module",
   "license": "UNLICENSED",
@@ -29,6 +29,7 @@
   },
   "dependencies": {
     "roadbook-2g-preview": "file:./preview",
+    "roadbook-2g-sync": "file:./sync",
     "roadbook-2g-trace": "file:./trace"
   },
   "files": [
@@ -47,7 +48,8 @@
     "tools",
     "review",
     "preview",
-    "trace"
+    "trace",
+    "sync"
   ],
   "dsh": {
     "bundle": {
