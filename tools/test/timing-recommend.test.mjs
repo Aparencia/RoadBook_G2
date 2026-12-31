@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { makeRepo, scriptPath, sh, writeFile } from './helpers.mjs';
 import { recommend } from '../lib/timing-recommend.mjs';
+import { checklist } from '../lib/timing-checklist.mjs';
 
 const card = 'R-011';
 function fixture(a = 1000, b = 1) {
@@ -18,6 +19,35 @@ function fixture(a = 1000, b = 1) {
     baseline: { ok: true, card, attempts: 2, runs, summary: {
       wallMs: a + b + 4, toolGateMs: a + b, toolBasis: a + b ? 'measured' : 'zero',
     } } };
+}
+
+for (const key of ['head', 'ledgerSha256']) {
+  test('R2-S1 计时来源不从原型或访问器取值 ' + key, () => {
+    for (const inherited of [true, false]) {
+      const input = fixture();
+      let reads = 0;
+      const value = input.before[key];
+      const descriptor = { get() { reads++; return value; }, enumerable: true };
+      const proto = Object.defineProperty({}, key, descriptor);
+      for (const source of [input.before, input.after]) {
+        delete source[key];
+        if (inherited) Object.setPrototypeOf(source, proto);
+        else Object.defineProperty(source, key, descriptor);
+      }
+      assert.deepEqual(recommend(input), { candidate: null, reason: 'SOURCE_MISSING_OR_CHANGED' });
+      assert.equal(reads, 0);
+    }
+  });
+
+  test('R2-S1 不可枚举的来源也要逐值核对并传给清单 ' + key, () => {
+    const input = fixture();
+    for (const source of [input.before, input.after]) Object.defineProperty(source, key, { enumerable: false });
+    const row = recommend(input);
+    assert.equal(row.candidate.source[key], input.before[key]);
+    assert.equal(checklist([JSON.parse(JSON.stringify(row))]).items.length, 1);
+    input.after[key] = 'c'.repeat(input.before[key].length);
+    assert.deepEqual(recommend(input), { candidate: null, reason: 'SOURCE_MISSING_OR_CHANGED' });
+  });
 }
 
 test('R-040 S1 同一个数组型卡号不能通过来源核对', () => {

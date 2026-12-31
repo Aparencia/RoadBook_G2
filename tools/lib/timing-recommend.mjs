@@ -14,10 +14,19 @@ function validRun(run, report) {
     isDeepStrictEqual(run.result, report);
 }
 
+// 只取自有数据属性。快照中的两个值要同时用于前后核对与下游清单。
+function readSnapshot(snapshot) {
+  if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) return null;
+  const head = Object.getOwnPropertyDescriptor(snapshot, 'head')?.value;
+  const ledgerSha256 = Object.getOwnPropertyDescriptor(snapshot, 'ledgerSha256')?.value;
+  if (typeof head !== 'string' || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(head) ||
+      typeof ledgerSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(ledgerSha256)) return null;
+  return { head, ledgerSha256 };
+}
+
 export function recommend({ card, before, after, report, baseline }) {
-  if (typeof before?.head !== 'string' || typeof before.ledgerSha256 !== 'string' ||
-      !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(before.head) ||
-      !/^[a-f0-9]{64}$/.test(before.ledgerSha256) || !isDeepStrictEqual(before, after)) {
+  const source = readSnapshot(before);
+  if (!source || !isDeepStrictEqual(source, readSnapshot(after)) || !isDeepStrictEqual(before, after)) {
     return absent('SOURCE_MISSING_OR_CHANGED');
   }
   if (typeof card !== 'string' || !CARD_RE.test(card) || report?.ok !== true || report.card !== card ||
@@ -38,7 +47,7 @@ export function recommend({ card, before, after, report, baseline }) {
       summary.toolBasis !== (total === 0 ? 'zero' : 'measured')) return absent('INVALID_TIMING');
 
   return { candidate: {
-    source: { ...before, card, commands: [
+    source: { ...source, card, commands: [
       'node tools/timing.mjs report --card ' + card + ' --json',
       'node tools/timing-baseline.mjs --card ' + card + ' --repeat 2',
     ], samples: runs.map(({ start, end }) => ({ start, end })) },
