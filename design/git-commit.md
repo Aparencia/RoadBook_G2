@@ -142,7 +142,7 @@ node tools/receipt.mjs show   [--rev HEAD] [--json]
 | `tools/lib/stage.mjs` | 清单校验、预演、暂存、回滚 | `parseManifest()` `validatePaths()` `indexIsClean()` `planStage()` `applyStage()` `rollbackStage()` `stagedBlobs()` `stagedChanges()` |
 | `tools/lib/commit.mjs` | 组消息、提交、回读 | `TYPES` `buildMessage()` `validateFields()` `commitBatch()` `readbackCommit()` |
 | `tools/receipt.mjs` | 唯一入口（分发四个子命令） | `verify` `stage` `commit` `show` |
-| `tools/verify.mjs` | 子命令：审计历史回执 | `--range <a..b>` `--rev <sha>` `--json` `--cwd <dir>` |
+| `tools/verify.mjs` | 子命令：审计历史回执 | `--range <a..b>` `--rev <sha>` `--history <sha>`（含根提交，共用批号去重表） `--json` `--cwd <dir>` |
 | `tools/stage.mjs` | 子命令：预演与暂存 | `--manifest <file\|->` `--dry-run` `--json` `--cwd <dir>` |
 | `tools/commit.mjs` | 子命令：提交与回读 | `--expect-tree` `--card` `--batch` `--type` `--scope` `--summary` `--gate` `--body-file` `--json` `--cwd` |
 | `tools/test/helpers.mjs` | 测试夹具 | `makeRepo()` `writeFile()` `headSha()` `writeManifest()` `runCli()` `baseRepo()` |

@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { git, repoRoot, resolveCommit, shortSha } from './lib/git.mjs';
+import { repoRoot, resolveCommit, shortSha } from './lib/git.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const VERIFY = path.join(HERE, 'verify.mjs');
@@ -104,49 +104,29 @@ function verifyRun(root, args) {
 }
 
 export function runReceipts(root, head, cards = new Set()) {
-  const roots = git(['rev-list', '--max-parents=0', 'HEAD'], { cwd: root })
-    .out.trim()
-    .split(/\r?\n/)
-    .filter(Boolean);
-  if (roots.length === 0) {
-    return { ok: false, fatal: 'NO_ROOT_COMMIT', okCount: 0, warn: 0, red: 1, total: 0, problems: [] };
+  // 根提交和所有后继必须共用同一张批号表，固定到本次检查的提交。
+  const { payload, stderr, exit } = verifyRun(root, ['--history', head]);
+  const summary = payload?.summary;
+  if (!summary?.total || !Array.isArray(payload.commits) || payload.commits.length !== summary.total ||
+      exit !== (summary.red ? 1 : 0)) {
+    const fatal = payload?.code ?? 'VERIFY_FAILED';
+    const detail = payload?.message ?? (stderr || 'verify 输出异常');
+    const problems = [{ sha: head.slice(0, 7), level: 'red', code: fatal, detail }];
+    return { ok: false, fatal, okCount: 0, warn: 0, red: 1, total: 0, problems };
   }
 
-  const calls = [];
-  for (const sha of roots) calls.push({ args: ['--rev', sha], label: `root ${sha.slice(0, 7)}` });
-  if (head !== roots[0]) calls.push({ args: ['--range', `${roots[0]}..HEAD`], label: `range ${roots[0].slice(0, 7)}..HEAD` });
-
-  let okCount = 0;
-  let warn = 0;
-  let red = 0;
-  let total = 0;
-  let fatal = null;
   const problems = [];
-
-  for (const call of calls) {
-    const r = verifyRun(root, call.args);
-    if (!r.payload || !r.payload.summary) {
-      fatal = fatal ?? r.payload?.code ?? 'VERIFY_FAILED';
-      red += 1;
-      problems.push({ sha: call.label, level: 'red', code: fatal, detail: r.payload?.message ?? r.stderr ?? 'verify 无输出' });
-      continue;
-    }
-    okCount += r.payload.summary.ok;
-    warn += r.payload.summary.warn;
-    red += r.payload.summary.red;
-    total += r.payload.summary.total;
-    for (const c of r.payload.commits ?? []) {
-      const card = c.receipt?.['Roadbook-Card'];
-      if (typeof card === 'string' && card.length) cards.add(card);
-      for (const p of c.problems ?? []) {
-        if (p.level === 'red' || p.level === 'warn') {
-          problems.push({ sha: c.short, level: p.level, code: p.code, detail: p.detail });
-        }
+  for (const c of payload.commits) {
+    const card = c.receipt?.['Roadbook-Card'];
+    if (typeof card === 'string' && card.length) cards.add(card);
+    for (const p of c.problems ?? []) {
+      if (p.level === 'red' || p.level === 'warn') {
+        problems.push({ sha: c.short, level: p.level, code: p.code, detail: p.detail });
       }
     }
   }
-
-  return { ok: !fatal && red === 0 && warn === 0, fatal, okCount, warn, red, total, problems };
+  const { ok: okCount, warn, red, total } = summary;
+  return { ok: red === 0 && warn === 0, fatal: null, okCount, warn, red, total, problems };
 }
 
 export function checkCards(root, cards) {

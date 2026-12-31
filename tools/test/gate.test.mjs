@@ -41,6 +41,22 @@ test('gate 绿：合法回执仓库退出 0', () => {
   assert.equal(payload.receipts.red, 0);
 });
 
+test('全历史回执：根提交与后续提交重复批号必须判红', t => {
+  const repo = makeRepo();
+  t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
+  const root = commitWithReceipt(repo);
+  const next = commitWithReceipt(repo, { file: 'b.txt', anchor: root });
+  const r = runCli(GATE, ['--skip-tests', '--cwd', repo, '--json']);
+  const { receipts } = JSON.parse(r.stdout);
+  assert.equal(r.status, 1, JSON.stringify(receipts));
+  assert.equal(receipts.total, 2);
+  assert.equal(receipts.okCount, 1);
+  assert.equal(receipts.red, 1);
+  assert.equal(receipts.problems[0].code, 'DUPLICATE_BATCH');
+  assert.ok(next.startsWith(receipts.problems[0].sha));
+  assert.ok(receipts.problems[0].detail.includes(root.slice(0, 7)));
+});
+
 test('gate 负控：缺 trailer 判红', () => {
   const repo = baseRepo();
   const r = runCli(GATE, ['--skip-tests', '--cwd', repo, '--json']);

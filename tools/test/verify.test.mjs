@@ -108,6 +108,21 @@ test('负控：无 trailer 的提交判红', () => {
   assert.equal(problems.filter((p) => p.code === 'MISSING_TRAILER').length, 5);
 });
 
+test('history 固定到指定提交，保留 rev 单提交语义，拒绝混用范围', () => {
+  const repo = makeRepo();
+  const first = makeCommit(repo, ['a.txt']);
+  const second = makeCommit(repo, ['b.txt'], { batch: 'G1a.2' });
+  makeCommit(repo, ['c.txt'], { batch: 'G1a.2' });
+  const history = runVerify(repo, ['--json', '--history', second]);
+  assert.equal(history.status, 0, history.stderr);
+  assert.deepEqual(JSON.parse(history.stdout).commits.map(c => c.sha), [first, second]);
+  const single = runVerify(repo, ['--json', '--rev', second]);
+  assert.deepEqual(JSON.parse(single.stdout).commits.map(c => c.sha), [second]);
+  for (const args of [['--range', 'HEAD~1..HEAD'], ['--rev', first]]) {
+    assert.equal(runVerify(repo, ['--history', second, ...args]).status, 2);
+  }
+});
+
 test('负控：重复批次（cherry-pick 形状）判红', () => {
   const repo = makeRepo();
   makeCommit(repo, ['a.txt'], { batch: 'G2.9' });

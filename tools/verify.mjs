@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // tools/verify.mjs · G1a 只读面：按回执规范审计提交（不写盘、不碰索引）
-// 用法：node tools/verify.mjs [--range <a..b>] [--rev <sha>] [--json] [--cwd <dir>]
+// 用法：node tools/verify.mjs [--range <a..b> | --rev <sha> | --history <sha>] [--json] [--cwd <dir>]
 import path from 'node:path';
 import {
   assertGit,
@@ -15,10 +15,11 @@ import {
 import { inspectCommit } from './lib/receipts.mjs';
 
 const USAGE = `用法：
-  node tools/verify.mjs [--range <a..b> | --rev <sha>] [--json] [--cwd <dir>]
+  node tools/verify.mjs [--range <a..b> | --rev <sha> | --history <sha>] [--json] [--cwd <dir>]
 
   --range  审计区间（必须含 ".."，rev-list 旧到新）
   --rev    审计单个提交（默认 HEAD）
+  --history 审计指定提交及其全部祖先（含根提交）
   --json   机器输出一行 JSON
   --cwd    仓库内任意目录（默认当前目录）
 
@@ -30,11 +31,14 @@ function parseArgs(argv) {
     const arg = argv[i];
     if (arg === '--json') out.json = true;
     else if (arg === '--help' || arg === '-h') out.help = true;
-    else if (arg === '--range' || arg === '--rev' || arg === '--cwd') {
+    else if (arg === '--range' || arg === '--rev' || arg === '--history' || arg === '--cwd') {
       const value = argv[++i];
       if (value === undefined) throw new UsageError(`${arg} 缺值`);
       out[arg.slice(2)] = value;
     } else throw new UsageError(`未知参数：${arg}`);
+  }
+  if (out.history !== undefined && (!out.history || out.range !== null || out.rev !== null)) {
+    throw new UsageError('--history 需要提交且不能与 --range 或 --rev 混用');
   }
   return out;
 }
@@ -87,7 +91,7 @@ export function main(argv) {
     return;
   }
 
-  const scopeLabel = opts.range ?? opts.rev ?? 'HEAD';
+  const scopeLabel = opts.history ?? opts.range ?? opts.rev ?? 'HEAD';
   let shas;
   if (opts.range) {
     if (!opts.range.includes('..')) {
@@ -100,13 +104,17 @@ export function main(argv) {
       return;
     }
   } else {
-    const rev = opts.rev ?? 'HEAD';
+    const rev = opts.history ?? opts.rev ?? 'HEAD';
     const sha = resolveCommit(root, rev);
     if (!sha) {
       bail('REV_MISSING', `无法解析 ${rev}`, opts.json);
       return;
     }
-    shas = [sha];
+    shas = opts.history ? revList(root, sha) : [sha];
+    if (!shas?.length) {
+      bail('HISTORY_INVALID', `无法读取提交历史 ${rev}`, opts.json);
+      return;
+    }
   }
 
   const seen = new Map();
