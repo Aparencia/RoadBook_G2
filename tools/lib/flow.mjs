@@ -336,7 +336,8 @@ export function buildFlow(root, card) {
     }
   }
   if (!spec && !review && !release.tag && !mentioned) {
-    return { ok: false, code: 'CARD_NOT_FOUND', message: `没有找到需求 ${card}；不代拟新需求` };
+    const hint = loadCards(root).length ? '' : '。请在目标仓库的 cards/ 放置流程卡';
+    return { ok: false, code: 'CARD_NOT_FOUND', message: `没有找到需求 ${card}；不代拟新需求${hint}` };
   }
 
   const status = spec ? specStatus(spec.text) : null;
@@ -406,6 +407,9 @@ export function buildFlow(root, card) {
     .filter((entry) => entry.stage && (allowed === null || allowed.includes(entry.stage)))
     .map((entry) => ({ id: entry.id, title: entry.title, path: entry.path, stage: entry.stage }));
   const diagrams = phasesForStage(stage) ?? [];
+  if (!release.delivered && !applicable.length) {
+    next += '。未找到适用流程卡，请检查目标仓库的 cards/ 目录和卡片阶段';
+  }
   const archive = release.delivered && release.tag ? findArchiveLocator(root, card, release.tag) : null;
 
   return { ok: true, card, stage, have, missing, next, cards: applicable, diagrams, archive };

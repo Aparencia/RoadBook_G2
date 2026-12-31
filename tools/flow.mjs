@@ -14,6 +14,8 @@ const USAGE = `用法：
   --json   机器输出一行 JSON
   --cwd    仓库内任意目录（默认当前目录）
 
+新项目：在目标仓库准备 cards/、STATE.md 和需求单，用 receipt.mjs stage --manifest - 暂存，按 receipt.mjs commit --help 创建根提交。
+
 只读：不写盘、不改索引、不碰 STATE；识别需求澄清与图示取舍，按阶段给出图类提示（建议，不是门禁）。
 退出码：0 成功；1 需求号不存在；2 环境或用法。`;
 
@@ -88,18 +90,18 @@ export function main(argv) {
   const cwd = opts.cwd ? path.resolve(opts.cwd) : process.cwd();
   let root;
   try {
-    assertGit(cwd);
-    root = repoRoot(cwd);
+    assertGit();
+    root = repoRoot(cwd, { diagnose: true });
   } catch (err) {
     fail(err.code ?? 'GIT_ERROR', err.message, 2, opts.json);
     return;
   }
   if (!root) {
-    fail('NOT_A_REPO', `${cwd} 不在 git 工作树里`, 2, opts.json);
+    fail('NOT_A_REPO', `${cwd} 不在 git 工作树里。核对 --cwd；新项目可先 git init，再在目标仓库准备 cards/、STATE.md 和需求单，用 receipt.mjs stage 和 receipt.mjs commit 创建根提交。`, 2, opts.json);
     return;
   }
   if (!resolveCommit(root, 'HEAD')) {
-    fail('NO_COMMITS', `${root} 还没有提交`, 2, opts.json);
+    fail('NO_COMMITS', `${root} 还没有提交。在目标仓库准备 cards/、STATE.md 和需求单，用 receipt.mjs stage 暂存，再用 receipt.mjs commit 创建根提交。`, 2, opts.json);
     return;
   }
 

@@ -27,7 +27,8 @@ for (const [name, ...args] of entries) {
   test(name + ' 非仓库错误：文本只写 stderr，JSON 只写 stdout', t => {
     const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'rb-cli-error-'));
     t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
-    const message = cwd + ' 不在 git 工作树里';
+    const message = cwd + ' 不在 git 工作树里' +
+      (name === 'flow' ? '。核对 --cwd；新项目可先 git init，再在目标仓库准备 cards/、STATE.md 和需求单，用 receipt.mjs stage 和 receipt.mjs commit 创建根提交。' : '');
     const script = scriptPath(name + '.mjs');
     const text = runCli(script, [...args, '--cwd', cwd]);
     assert.equal(text.status, 2);

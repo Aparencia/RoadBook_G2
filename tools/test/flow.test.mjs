@@ -303,3 +303,68 @@ test('真仓库：R-005 过程文档已删仍判已交付，missing 为空', () 
   assert.equal(data.stage, '已交付');
   assert.deepEqual(data.missing, []);
 });
+
+test('R-041 空项目引导只读，说明目标仓库卡片与首笔回执', t => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'rb-flow-empty-'));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  const read = dir => runCli(FLOW, ['--cwd', dir, '--card', 'R-007', '--json']);
+  const empty = read(cwd);
+  assert.equal(empty.status, 2);
+  const error = JSON.parse(empty.stdout);
+  assert.equal(error.code, 'NOT_A_REPO');
+  assert.match(error.message, /git init/);
+  assert.match(error.message, /目标仓库.*cards\//);
+  assert.deepEqual(fs.readdirSync(cwd), []);
+  const repo = makeRepo();
+  t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
+  const initial = read(repo);
+  assert.equal(initial.status, 2);
+  const first = JSON.parse(initial.stdout);
+  assert.equal(first.code, 'NO_COMMITS');
+  assert.match(first.message, /cards\/.*receipt\.mjs stage.*receipt\.mjs commit/);
+  assert.deepEqual(fs.readdirSync(repo), ['.git']);
+  commit(repo, { 'README.md': 'demo\n' }, 'initial');
+  const missing = read(repo);
+  assert.equal(missing.status, 1);
+  assert.match(JSON.parse(missing.stdout).message, /目标仓库.*cards\//);
+  writeFile(repo, 'docs/specs/R-007.md', specText());
+  const before = sh(repo, ['status', '--porcelain']);
+  const report = read(repo);
+  assert.equal(report.status, 0);
+  const data = JSON.parse(report.stdout);
+  assert.equal(data.stage, '需求');
+  assert.deepEqual(data.cards, []);
+  assert.match(data.next, /目标仓库.*cards\//);
+  assert.equal(sh(repo, ['status', '--porcelain']), before);
+  for (const [file, body] of Object.entries(STUB_CARDS)) writeFile(repo, file, body);
+  const ready = JSON.parse(read(repo).stdout);
+  assert.deepEqual(ready.cards.map(card => card.id), ['2-2']);
+  assert.doesNotMatch(ready.next, /目标仓库.*cards\//);
+});
+
+// Git 自带测试开关只作用于子进程，不修改配置、所有权或系统 ACL。
+test('R-041 所有权拒绝保留 Git 原因，不能被判为非仓库', t => {
+  const dir = makeRepo();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const env = { ...process.env, GIT_CONFIG_COUNT: '0', GIT_CONFIG_NOSYSTEM: '1',
+    GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null',
+    GIT_TEST_ASSUME_DIFFERENT_OWNER: '1' };
+  const result = spawnSync(process.execPath, [FLOW, '--card', 'R-007', '--cwd', dir, '--json'], { env, encoding: 'utf8' });
+  assert.equal(result.status, 2, result.stderr + result.stdout);
+  const payload = JSON.parse(result.stdout);
+  assert.equal(payload.code, 'GIT_ACCESS_DENIED');
+  assert.match(payload.message, /dubious ownership/i);
+  assert.doesNotMatch(payload.message, /--global/);
+});
+
+test('R-041 路径不存在时保留 Git 定位错误', t => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'rb-flow-path-'));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  const dir = path.join(cwd, 'missing-target');
+  const result = runCli(FLOW, ['--cwd', dir, '--card', 'R-007', '--json']);
+  assert.equal(result.status, 2);
+  const error = JSON.parse(result.stdout);
+  assert.equal(error.code, 'GIT_ERROR');
+  assert.match(error.message, /missing-target/);
+  assert.deepEqual(fs.readdirSync(cwd), []);
+});

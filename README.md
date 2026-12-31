@@ -10,6 +10,21 @@ Windows / Node 26，单会话纯文本 DSH v4 ↔ Codex rollout。运行 `node t
 
 RoadBook 的第二代。目标不变——流程知识放磁盘、agent 按事实取卡、人只做裁决与验收；**实现、规则、门禁、目录结构全部重写**，不继承 v1 的任何代码。
 
+## 在另一个项目使用 RoadBook
+
+先把下面的路径和需求号换成实际值。flow 只读目标仓库，不会创建文件或改 Git 配置。
+
+```powershell
+$tools = 'D:/Code/RoadBook_2G/tools'
+$target = 'D:/Code/Example'
+node "$tools/flow.mjs" --cwd $target --card R-001
+```
+
+1. 遇到 `NOT_A_REPO`，先核对目标目录。只有确定要在这里新建仓库时才运行 `git init $target`。遇到 `GIT_ACCESS_DENIED`，根据 Git 原因核对当前账户、目录所有权与访问权限。
+2. 遇到 `NO_COMMITS`，在目标根目录准备适用的流程卡 `cards/`、登记需求号的 `STATE.md` 和需求单 `docs/specs/R-001.md`。已有提交却没有适用卡时，也要检查目标仓库的卡片及其阶段。
+3. 建立首笔回执时，把本批路径清单（相对目标根目录，每行一个文件）通过管道传给 `node "$tools/receipt.mjs" stage --cwd $target --manifest -`。核对暂存范围，按 `node "$tools/receipt.mjs" commit --help` 提交，带上同一 `--cwd $target`、stage 输出的树和提交前实际验证读数。没有 HEAD 时完整门禁无法运行，不能填造门禁结果。
+4. 提交后重跑 flow 和 gate。默认 `tool-default` 跑 RoadBook 自身的测试。要验证目标项目，请显式指定它的 Node 测试路径，例如 `node "$tools/gate.mjs" --cwd $target --test-dir test/example.test.mjs --json`。相对路径从目标仓库根解析。核对首行或 JSON 的 `tests.source` 和 `tests.path`，`explicit` 表示指定路径，`skipped` 表示未执行测试。
+
 ## v1 在哪、怎么用
 
 `D:/Code/RoadBook`（`v0.9.2` @ `67b25b7`）**只读参考**：
