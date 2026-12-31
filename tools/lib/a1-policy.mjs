@@ -69,7 +69,7 @@ function readStateCard(lines, rows, start, end, code) {
 
 // 两区的顺序与唯一性决定授权边界。历史中的同名字段没有裁决权。
 function stateAuthority(source, code) {
-  const rows = scanMarkdown(source);
+  const rows = scanMarkdown(source, { lists: false });
   const boundaries = rows.map(stateBoundary);
   const unique = pattern => {
     const positions = boundaries.flatMap((line, i) => line && pattern.test(line) ? [i] : []);

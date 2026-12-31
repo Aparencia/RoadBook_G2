@@ -174,15 +174,44 @@ function tableHasContent(rows) {
     .some((row) => row.some((cell) => cell.replace(/[*_~`]+/g, '').trim() !== '' && !/^:?-{3,}:?$/.test(cell)));
 }
 
-/**
- * 状态化扫描 Markdown：HTML 注释（含未闭合到文末）不是正文，注释里的标题/围栏不生效；
- * 代码围栏内的 `## 标题` 也只是模板内容，围栏内非空行单独标记供“真实图/代码内容”正控。
- */
-export function scanMarkdown(text) {
+// 需求单按四列制表位计算列表正文起点，栈中保存每层的绝对列号。
+function listLine(raw, offsets, fence, inComment) {
+  let extra = 0;
+  const line = raw.replace(/\t/g, (_, index) => {
+    const width = 4 - (index + extra) % 4;
+    extra += width - 1;
+    return ' '.repeat(width);
+  });
+  const indent = line.search(/[^ ]/);
+  if (indent < 0) return { line: '', left: false };
+  const depth = offsets.length;
+  while (offsets.length && indent < offsets.at(-1)) offsets.pop();
+  const left = depth !== offsets.length;
+  let start = offsets.at(-1) ?? 0;
+  // 退出所属列表时围栏结束。HTML 注释则仍需显式闭合。
+  if (!inComment && (!fence || left)) {
+    while (start < line.length) {
+      const marker = /^ {0,3}(?:[-+*]|\d{1,9}[.)])( +|$)/.exec(line.slice(start));
+      if (!marker) break;
+      const spaces = marker[1].length;
+      start += marker[0].length - spaces + (spaces >= 1 && spaces <= 4 ? spaces : 1);
+      offsets.push(start);
+    }
+  }
+  return { line: line.slice(start), left };
+}
+
+/** 需求单以列表正文为缩进基准。STATE 授权头用严格的原行字段格式。 */
+export function scanMarkdown(text, { lists = true } = {}) {
   const entries = [];
+  const offsets = [];
   let fence = null;
   let inComment = false;
-  for (const raw of text.split(/\r?\n/)) {
+  for (const original of text.split(/\r?\n/)) {
+    const { line: raw, left } = lists
+      ? listLine(original, offsets, fence, inComment)
+      : { line: original, left: false };
+    if (left) fence = null;
     if (fence) {
       // 示例中的短围栏仍属于代码，只有同类且至少等长的标记才结束当前块。
       const closing = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(raw);
@@ -208,6 +237,7 @@ export function scanMarkdown(text) {
       continue;
     }
 
+    const heading = !inComment && !offsets.length && /^ {0,3}#{1,2}(?:[ \t]|$)/.test(raw);
     let out = '';
     let i = 0;
     while (i < raw.length) {
@@ -231,7 +261,10 @@ export function scanMarkdown(text) {
       }
     }
 
-    entries.push({ kind: 'text', text: out });
+    // 章节只能来自列表外的原始标题，去除注释不能制造一个新标题。
+    const entry = { kind: offsets.length ? 'list' : 'text', text: out };
+    if (heading) entry.heading = raw.trim();
+    entries.push(entry);
   }
   return entries;
 }
@@ -240,12 +273,12 @@ export function scanMarkdown(text) {
 function sectionHasSubstance(text, heading) {
   if (!text) return false;
   const entries = scanMarkdown(text);
-  const headingRe = new RegExp(`^##\\s*${heading}\\s*$`);
-  const start = entries.findIndex((entry) => entry.kind === 'text' && headingRe.test(entry.text.trim()));
+  const headingRe = new RegExp(`^##[ \\t]+${heading}$`);
+  const start = entries.findIndex(entry => entry.heading && headingRe.test(entry.heading));
   if (start < 0) return false;
   let end = entries.length;
   for (let i = start + 1; i < entries.length; i += 1) {
-    if (entries[i].kind === 'text' && /^##\s+/.test(entries[i].text.trim())) {
+    if (entries[i].heading) {
       end = i;
       break;
     }
@@ -255,6 +288,10 @@ function sectionHasSubstance(text, heading) {
     const entry = body[i];
     if (entry.kind === 'fenceContent') {
       if (entry.text.trim() !== '') return true; // 围栏内有真实图/代码内容
+      continue;
+    }
+    if (entry.kind === 'list') {
+      if (isSectionProseLine(entry.text)) return true;
       continue;
     }
     if (entry.kind !== 'text') continue;

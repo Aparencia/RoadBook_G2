@@ -9,6 +9,33 @@ import { fileURLToPath } from 'node:url';
 import { makeRepo, runCli, scriptPath, sh, writeFile } from './helpers.mjs';
 import { scanMarkdown, hasClarification, hasDiagramDecision, hasTakeCards } from '../lib/flow.mjs';
 
+for (const [title, check] of [['澄清', hasClarification], ['取卡', hasTakeCards], ['图示', hasDiagramDecision]]) {
+  test('R7-M1 ' + title + ' 只认列表外的真实章节，组合缩进不改变边界', () => {
+    const heading = '## ' + title;
+    const real = [heading, '- 真实记录'].join('\n');
+    for (const [item, pad] of [['- 示例', '  '], ['* 示例', '  '], ['1. 示例', '   '],
+      ['+ 外层\n  - 内层', '    '], ['-\t示例', '\t']]) {
+      for (const [open, close] of [['<!--', '-->'], ['~~~md', '~~~'], ['````md', '````']]) {
+        for (const extra of ['', '  ', '   ']) {
+          const sample = [item, '', pad + extra + open, pad + heading, pad + '示例', pad + close].join('\n');
+          assert.equal(check(sample), false, sample);
+          assert.equal(check(sample + '\n' + real), true, sample);
+          // 未闭的列表围栏在退回顶层时结束；HTML 注释继续遮住后文。
+          assert.equal(check(sample.slice(0, sample.lastIndexOf('\n')) + '\n' + real), open !== '<!--');
+        }
+      }
+    }
+    assert.equal(check('- 示例\n\n  ' + heading + '\n  示例'), false);
+    assert.equal(check('<!-- 示例 -->' + heading + '\n示例'), false);
+    assert.equal(check(heading + '\n## 其他 <!-- 标记 -->\n其他正文'), false);
+    assert.equal(check('- 示例\n    <!--\n' + real + '\n-->'), false);
+    assert.equal(check(heading + '\n- <!--\n  注释\n  -->'), false);
+    assert.equal(check(heading + '\n- 字段：\n    <!--\n  注释\n    -->'), false);
+    assert.equal(check('- ```md\n  ' + heading + '\n  示例\n  ```\n' + real), true);
+    assert.equal(check('~~~\n- 示例\n' + heading + '\n示例\n~~~'), false);
+  });
+}
+
 test('R6-M3 缩进代码不能提供标题或正文，也不遮住后续真实章节', () => {
   for (const [title, check] of [['澄清', hasClarification], ['图示', hasDiagramDecision], ['取卡', hasTakeCards]]) {
     for (const pad of ['    ', '\t', '  \t']) {

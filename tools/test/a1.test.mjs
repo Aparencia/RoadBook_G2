@@ -449,6 +449,30 @@ test('R6-S1 未记录验证头的旧任务止于交接前，不接受审查或�
   }
 });
 
+for (const [open, close] of [['<!--', '-->'], ['~~~', '~~~']]) {
+  test('R7-M1 列表 ' + open + ' 包裹的需求节不派发，真实补齐后允许计划', async t => {
+    const { root, plan, build, cli } = fixture(t);
+    const titles = ['澄清', '取卡', '图示'];
+    let calls = 0;
+    for (const title of titles) {
+      const spec = ['状态：approved', '', '- 示例', '', '    ' + open, '  ## ' + title,
+        '  示例', '    ' + close, '', ...titles.filter(x => x !== title).map(x => '## ' + x + '\n真实记录')].join('\n');
+      plan.base = build('docs/specs/R-020.md', spec);
+      const result = await runA1(root, { action: 'start', id: plan.id, data: plan },
+        { implement() { calls++; } }).catch(error => ({ code: error.code }));
+      assert.equal(calls, 0, title);
+      assert.equal(result.code, 'MISSING_PLAN');
+      assert.equal(cli('status').code, 'RUN_NOT_FOUND');
+      const flow = JSON.parse(spawnSync(process.execPath, [scriptPath('flow.mjs'), '--cwd', root,
+        '--card', plan.card, '--json'], { encoding: 'utf8' }).stdout);
+      assert.ok(flow.missing.some(line => line.includes(title)), title);
+      assert.doesNotMatch(flow.next, /按卡分批建设/);
+    }
+    plan.base = build('docs/specs/R-020.md', '状态：approved\n' + titles.map(x => '## ' + x + '\n- 真实记录').join('\n'));
+    assert.equal(cli('start', plan).phase, 'planned');
+  });
+}
+
 test('R6-M3 缩进示例不能补足 A1 建设所需澄清', t => {
   const { plan, cli, build } = fixture(t);
   plan.base = build('docs/specs/R-020.md', '状态：approved\n\n    ~~~\n    ## 澄清\n    示例\n    ~~~\n\n## 取卡\n4-1\n## 图示\n不画：只改标题\n');
