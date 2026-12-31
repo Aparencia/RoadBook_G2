@@ -218,7 +218,7 @@ test('澄清记录正例：直通短记录与标准记录都算已有，next 回
   }
 });
 
-test('缺澄清只报缺口：已批准/建设/审查/已交付阶段派生不变，已交付 missing 为空', () => {
+test('缺澄清报告缺口：已批准/建设/审查/已交付阶段派生不变，已交付 missing 为空', () => {
   const expected = [
     ['approved', '取卡'],
     ['building', '建设'],
@@ -235,6 +235,31 @@ test('缺澄清只报缺口：已批准/建设/审查/已交付阶段派生不�
       assert.ok(data.missing.some((item) => item.includes('需求澄清')), `${stage} 应报缺口`);
     }
   }
+});
+
+test('建设提示按澄清和图示的实际缺口给出下一步', t => {
+  const repo = flowRepo('building');
+  t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
+  const base = specText({ status: 'approved', take: true });
+  const results = [];
+  for (const clarified of [false, true]) {
+    for (const diagram of [false, true]) {
+      const spec = diagram ? base : base.replace(/## 图示[^]*?(?=## 取卡)/, '');
+      const block = clarifyBlock(clarified ? 'direct' : 'comment').join('\n');
+      writeFile(repo, 'docs/specs/R-008.md', spec + block);
+      const { status, data, stderr } = flowJson(repo);
+      assert.equal(status, 0, stderr);
+      assert.equal(data.stage, '建设');
+      results.push([data.next.includes('澄清'), data.next.includes('图示'), data.next.includes('分批建设')]);
+    }
+  }
+  // 列依次为提示澄清、提示图示、提示分批建设。行按两项都缺、仅缺澄清、仅缺图示、齐备排列。
+  assert.deepEqual(results, [
+    [true, true, false],
+    [true, false, false],
+    [false, true, false],
+    [false, false, true],
+  ]);
 });
 
 test('候选卡：需求阶段同时列出 2-1 需求澄清与 2-2 需求范围', () => {

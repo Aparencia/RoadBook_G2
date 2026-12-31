@@ -363,7 +363,12 @@ export function buildFlow(root, card) {
     next = '读候选卡，在需求单 ## 取卡 写明所用卡号与理由';
   } else if (!reviewed) {
     stage = '建设';
-    next = '按卡分批建设，每笔经提交前后验证与回执提交；交接前跑全量 gate，再请独立审查';
+    const gaps = [];
+    if (!clarified) gaps.push('需求澄清（## 澄清）');
+    if (!diagramDecided) gaps.push('图示取舍（## 图示）');
+    next = gaps.length
+      ? `先在需求单补齐${gaps.join('、')}，再运行 flow 核对`
+      : '按卡分批建设，每笔经提交前后验证与回执提交；交接前跑全量 gate，再请独立审查';
   } else {
     stage = '审查';
     next = '由人裁 must-fix；清零并放行后按 5-1 归档交付';
