@@ -54,6 +54,10 @@ v1 工具入口覆盖 13 读和 6 写，读成功退出 0，业务失败退出 1
 
 R-010 之后新增的 Tools、Preview、Review 与原独立「RoadBook 圈迹」已并入主包 `plugin/roadbook-2g/`（`0.3.0`），一个安装入口、七行独立开关：核心、澄清、图导、Tools（默认只读）、Preview、Review（默认关闭）、圈迹。R-016 把 Preview/圈迹改为 bundle 子插件行（裸包名 `roadbook-2g-preview`、`roadbook-2g-trace`），宿主按 DSH 同口径可解析两行的中英本地化标题、描述与图标；用户 2026-12-27 确认刷新后插件页两行显示正常（未附截图）；仍是同一入口、七行、原行 ID 与独立开关。本机 DSH 0.4.0-rc.1 宿主装载、逐行开关、槽位注册与工具可见性（`Tool.listTools` 含 `roadbook_query`、无写/审查工具）已有记录；关闭 Preview/Trace 行后已注册客户端槽位未随刷新移除（R-014 记录本轮未复现），记为 DSH 客户端边界留待后续/用户验收；预览实际交互、完整 R-012 PTC 写/复原与 Review 真机流程保留未验边界。宿主契约、备份回退与证据分层见 [design/plugin.md](design/plugin.md) §9–§10 与 `STATE.md`；审查记录见 `git show c734b8a39fb54c0af3e063badd87621ebfaadefb:R-014/review.md` 与 `docs/reviews/R-016.md`。插件仍只自用，不对外分发。
 
+## 单任务 A1（本地试点）
+
+`node tools/a1.mjs --help` 查看入口。按[授权、恢复与独立交接说明](design/a1.md)在可信的 feature 工作树运行。CLI 接收已提交的实现，宿主接口可派发一次实现回调。检查通过后先等待独立审查和人工裁决，候选不会自动合入或发布。
+
 ## 暂存代码检查
 
 经 `node tools/receipt.mjs stage` 暂存后，在仓库内运行 `node tools/code-check.mjs`。它按暂存对象检查新增或修改的普通 JavaScript 文件，不执行待检代码。每个文件报告首个问题（UTF8 解码失败、BOM、CR 或 SYNTAX）。退出 0 表示所选文件无问题，1 表示发现问题，2 表示检查环境异常。`checked=0` 表示没有匹配文件。

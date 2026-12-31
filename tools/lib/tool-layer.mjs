@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { writeJsonAtomic } from './atomic-json.mjs';
 import {
   absoluteGitDir,
   assertGit,
@@ -267,19 +268,6 @@ function bindTarget(caller, root, requestId, timeoutMs) {
     throw new ToolError('STATE_CORRUPT', '请求与目标仓库的绑定损坏');
   }
   if (saved.target !== target) throw new ToolError('IDEMPOTENCY_CONFLICT', '请求已绑定其他目标仓库');
-}
-
-function writeJsonAtomic(file, value) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.tmp-${process.pid}-${crypto.randomUUID()}`;
-  const fd = fs.openSync(tmp, 'wx', 0o600);
-  try {
-    fs.writeFileSync(fd, `${JSON.stringify(value)}\n`, 'utf8');
-    fs.fsyncSync(fd);
-  } finally {
-    fs.closeSync(fd);
-  }
-  fs.renameSync(tmp, file);
 }
 
 function readJournalRecord(root, requestId) {
