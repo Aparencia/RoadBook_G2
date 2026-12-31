@@ -1,5 +1,31 @@
 # CHANGELOG
 
+## [0.18.0] - 2026-12-31
+
+R-019 本地实验性 RoadBook Sync：新增 `tools/sync.mjs`（doctor / plan / apply / rollback）与 `tools/sync-local.mjs`，在 Windows 本机把纯文本 user/assistant 会话在 DSH v4 与 Codex rollout 之间显式、逐会话迁移并可在另一端继续。定位仍是本地实验性 CLI，不并入七行插件 bundle、不做后台/自动/云端同步、不发布插件包；真实宿主续聊仍是未关闭的人验门槛。R-020.1「自推进 Agent 系统设计讨论稿」随本版自 `docs/specs/` 移至 `docs/discussions/`（仍为 draft，非批准需求）。
+
+### 范围与提交
+
+- R-019 建设（`feature/R-019-sync`，从发布后 main `7ee556e` 开出；用户 2026-12-30 批准「按单建设」）：R-019.1 `e25ca6e` 需求草案；R-019.2 `f458aaf` 批准；R-019.3 `aa258e9` 严格解析 v4/rollout；R-019.4 `65e73f5` 锁内新建与回滚；R-019.5 `aab8f27` CLI 接入、隔离宿主转换与人验演练脚本；R-019.6 `01730f6` 首轮独立审查；R-019.7 `ff4bf8f` / R-019.8 `c04399f` 首轮修复；R-019.9 `98e5c48` 第二轮独立审查；R-019.10 `1ea7163` / R-019.11 `5ec182b` 二轮修复；R-019.12 `77f2f97` 第三轮独立审查；R-019.13 `25b1eba` 三轮修复；R-019.14 `1cff0e5` 第四轮独立复审；R-019.15 `562b28c` 交付 HEAD 状态回写；R-019.16 `f23cd4e` 记录用户「只先将 R-019 现有成果合入 main」并 fast-forward 合入 main。
+- 范围：`doctor` 版本/路径/能力诊断；`plan` 只读预演；DSH ↔ Codex 纯文本转换、隔离环境冷读校验；`apply` 事务写入（互斥锁、备份清单、同目录临时名+硬链接发布、幂等 NOOP、冲突拒绝）；`rollback` 写句柄保护与恢复清理；严格拒绝工具/附件/推理/编辑/分支/未知内容与版本漂移，`--allow-version` 仅限系统临时隔离目录；文档见 `design/sync.md` 与 README。不改 `gate`/回执 schema/七行插件/DSH 与 Codex 安装文件。
+- 独立审查（四轮，DeepSeek 独立复审）：首轮 must-fix 7 / should 5 / nit 1 → 第二轮 must-fix 5 / should 2 → 第三轮 must-fix 2 / should 3 / nit 4 → 第四轮 **must-fix 0** / should 2（R4-S1、R4-S2）/ nit 1（R4-N1）；第三轮 9 项全部关闭，R2 与首轮项无回退。用户 2026-12-31 裁决「按现状发布 v0.18.0」：R4-S1（极端双重清理故障下 `.aborted` 标记受 manifest 临时硬链接阻断、重试 rollback 报 CONFLICT）、R4-S2（`project_roots`/`unknown` 特殊路径与 `SessionSource` 对象等合法 schema 形状被 fail-closed 拒绝，属兼容性收缩）、R4-N1（成功但带 `TEMP_RETAINED` 后再次 plan 返回裸 `UNSAFE_PATH`）记非阻断遗留入 IDEAS；验收 5（真实 DSH 桌面/Codex 可见性、真实续聊、重启后可见、唯一性与真实场景回滚）保持未验，不写成通过。审查全文见 `git show b6aaad85b38134205797b8e06009f1ab9f7d7501:R-019/review.md`（docs-archive 归档）。
+
+### 验证与边界
+
+- 交付 HEAD `562b28c7c4920c6f123843494b972056751ee72d` 全量 `node tools/gate.mjs` 退出 0：tests 370/370、receipts 190/190、cards 18/18、耗时 566.212s（2026-12-30，日志 `%TEMP%\R019-562b28c-gate.log`）。
+- 独立定向演练（四轮审查记录）：临时 profile 下 DSH→Codex→DSH 十步双向转换/冷读/重复 NOOP/回滚隔离演练通过；真实 CLI 9 份合法 rollout（含 `thread_settings_applied`）通过；畸形 `thread_settings`/`meta.source` 拒绝且零写入；作者红绿与 11 组变异均被检出。
+- 未验边界：验收 5 真实桌面可见性、真实续聊、重启、宿主索引重建与真实场景回滚仍待人验（见 `design/sync.md`「人验门槛」）；非 Windows、异常磁盘/强杀/断电/磁盘耗尽等留待后续；9 份真实样本均为 `vscode` + read-only root 配置，其他合法来源/权限配置未验。
+
+### 归档、清点与结论留存
+
+- 5-1 归档：R-019 定稿需求单/审查单由 `archive.mjs export` 以源 `562b28c7c4920c6f123843494b972056751ee72d` 追加到 `docs-archive`（Docs-Commit `b6aaad85b38134205797b8e06009f1ab9f7d7501`，父 `e1f0ca8d916fc85813c54800f371c94c46332c48`；review.md 140738 字节、spec.md 9603 字节）。主分支随本发布提交清点删除 `docs/specs/R-019.md`、`docs/reviews/R-019.md`；R-020.1 讨论稿移至 `docs/discussions/R-020.md` 保留（仍为 draft，未批准）。长期结论留在本 CHANGELOG、README、STATE、`design/sync.md` 与 `docs-archive:R-019`。
+- 用卡改变决定（R-019）：2-1/2-2 将 Sync 收敛为本地实验性 CLI 与纯文本显式迁移、真实宿主续聊单列人验门槛；4-2 四轮独立审查把畸形 `thread_settings`/`meta.source`、双向发布后代际复核、回滚写句柄保护、恢复清单与临时硬链接补偿、物理路径隔离与失败信封拉回事实；5-1 归档先行、清点删除与干净副本门禁保留发布证据，R4 三项与验收 5 不被冒称已解决。
+- 图示取舍：不新增图；沿用 `design/sync.md` 的格式转换数据流与 `plan → apply（备份/锁/幂等）→ 验证 → rollback` 文字边界，命令、稳定码与字节快照负控足以判定。
+
+### 回滚
+
+仅在从 `v0.18.0` 创建的干净演练副本中执行 `git revert --no-commit 7ee556e..v0.18.0`，再 `git write-tree` 与 `git rev-parse 7ee556e^{tree}` 核对；回滚目标是合入 R-019 前的 main `7ee556e`（含 v0.17.0 后证据，不含本版 R-019 与 R-020.1 讨论稿）。`docs-archive` 与其历史不由 git revert 删除，归档 R-019 仍可按 tag 查看。发布提交与 tag 注解见 `v0.18.0`。
+
 ## [0.17.0] - 2026-12-30
 
 R-018 流程小项落地（并随本版发布已合入 main 的 R-017 工具层/知识查询审查遗留清零）：`gate` 增加全历史需求卡对账（`R-\d{3}` 必须在工作树 `STATE.md` 以完整 token 出现，历史 G 系列兼容，异常卡判红）；新增只读删除台账 `tools/deletions.mjs`；`docs doctor` 增加想法池 30 天到期只读提示；`batch.mjs pre/post` 与 `receipt.mjs commit --evidence` 接入 git-dir 私有 Gate 证据对账。不改回执五字段/schema/verify 退出码，不改其他插件行为（Review 插件仅一行四/五行 gate 兼容回归修复），不发布插件包。

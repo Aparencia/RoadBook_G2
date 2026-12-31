@@ -1,10 +1,10 @@
 # RoadBook 2G
 
-**v0.17.0 · 2026-12-30**　R-018 流程小项落地并包含 R-017 遗留修复：`gate` 需求线卡片对账（异常卡判红、历史 G 系列兼容）、只读删除台账、`docs doctor` 想法池到期提示、`batch/receipt` Git 私有 Gate 证据对账，以及 R-012/R-013 工具层与知识查询遗留清零。插件仍为本地 bundle `roadbook-2g@0.3.0`（七行独立开关、原行 ID），仅自用不对外分发。[版本记录与回滚](CHANGELOG.md)
+**v0.18.0 · 2026-12-31**　R-019 本地实验性 RoadBook Sync 发布：新增 `tools/sync.mjs` 与 `tools/sync-local.mjs`，在 Windows 本机把纯文本会话在 DSH v4 与 Codex rollout 之间显式迁移（doctor/plan/apply/rollback、备份/幂等/锁/回滚、严格拒绝不支持内容与版本漂移）。四轮独立审查 must-fix 0；R4-S1/R4-S2/R4-N1 记非阻断遗留，真实 DSH/Codex 可见性与续聊（验收 5）仍待人验；R-020 自推进讨论稿移至 `docs/discussions/R-020.md`（draft，未批准）。插件仍为本地 bundle `roadbook-2g@0.3.0`（七行独立开关、原行 ID），仅自用不对外分发。[版本记录与回滚](CHANGELOG.md)
 
-## R-019 本机实验性 Sync（待人验）
+## R-019 本机实验性 Sync（v0.18.0 发布，宿主续聊待人验）
 
-Windows / Node 26，单会话纯文本 DSH v4 ↔ Codex rollout。运行 `node tools/sync.mjs doctor --json` 核对版本与路径，再按[隔离演练、预演和回滚说明](design/sync.md)操作。只创建新会话，已有路径拒绝覆盖。无法确认的嵌套内容（含 `thread_settings` 可选字段与 `meta.source` 畸形值）一律拒绝；失败时按 `cleanup` 的 warning、真实路径与目录项核查后再重试。备份记录在目标 `.roadbook-sync` 下。宿主版本漂移默认拒绝。桌面可见性与真实续聊待验，未发布，未接入七行插件。
+Windows / Node 26，单会话纯文本 DSH v4 ↔ Codex rollout。运行 `node tools/sync.mjs doctor --json` 核对版本与路径，再按[隔离演练、预演和回滚说明](design/sync.md)操作。只创建新会话，已有路径拒绝覆盖。无法确认的嵌套内容（含 `thread_settings` 可选字段与 `meta.source` 畸形值）一律拒绝；失败时按 `cleanup` 的 warning、真实路径与目录项核查后再重试。备份记录在目标 `.roadbook-sync` 下。宿主版本漂移默认拒绝。已随 v0.18.0 发布为实验性 CLI，未接入七行插件；桌面可见性与真实续聊（验收 5）仍待人验，不把接口成功当作真实宿主可用。R4-S1/R4-S2/R4-N1 为已知非阻断遗留（见 IDEAS）。
 
 ## 这是什么
 
