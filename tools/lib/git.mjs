@@ -70,9 +70,21 @@ export function assertGit(cwd) {
   return v;
 }
 
-export function repoRoot(cwd) {
-  const r = git(['rev-parse', '--show-toplevel'], { cwd });
-  return r.code === 0 ? r.out.trim() : null;
+export function repoRoot(cwd, { diagnose = false } = {}) {
+  // 诊断模式让 Git 自己切换目录，避免 spawn 的 ENOENT 把不存在的 cwd 误判为缺 Git。
+  const args = ['rev-parse', '--show-toplevel'];
+  const r = diagnose
+    ? git(['-C', cwd, ...args], { env: { LC_ALL: 'C' } })
+    : git(args, { cwd });
+  if (r.code === 0) return r.out.trim();
+  if (!diagnose) return null;
+  const [reason] = r.err.trim().split(/\r?\n/);
+  if (/dubious ownership|permission denied|access (?:is )?denied|operation not permitted/i.test(r.err)) {
+    throw new GitError('GIT_ACCESS_DENIED', reason + '。请核对目录所有权和访问权限。');
+  }
+  if (/^fatal: not a git repository(?: \(or any .*parent.*\))?: \.git$/i.test(reason)
+      || /^fatal: not a git repository \(or any parent up to mount point /i.test(reason)) return null;
+  throw new GitError('GIT_ERROR', reason || 'git rev-parse 退出 ' + r.code);
 }
 
 export function absoluteGitDir(cwd) {

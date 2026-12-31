@@ -1,5 +1,6 @@
 // tools/test/gate.test.mjs · gate 的契约与负控
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -248,4 +249,69 @@ test('N1 帮助说明全历史共用批号表', () => {
   assert.equal(r.status, 0);
   assert.match(r.stdout, /含根提交的固定历史共用批号表/);
   assert.doesNotMatch(r.stdout, /根提交单独校验/);
+});
+
+// R-041：目标仓库与工具分离。用独立的微型工具目录，避免默认测试递归运行门禁。
+test('R-041 区分工具默认、显式目标文件、跳过和失败，并保留原报告格式', t => {
+  const repo = makeRepo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'rb-tools-'));
+  t.after(() => {
+    for (const dir of [repo, home]) fs.rmSync(dir, { recursive: true, force: true });
+  });
+  commitWithReceipt(repo);
+  for (const file of ['gate.mjs', 'verify.mjs', 'lib/git.mjs', 'lib/receipts.mjs']) {
+    writeFile(home, file, fs.readFileSync(scriptPath(file)));
+  }
+  const pass = "import test from 'node:test'; test('ok', () => {});";
+  writeFile(home, 'test/tool.test.mjs', pass);
+  writeFile(repo, 'site/test.mjs', pass + " test('two', () => {});");
+  writeFile(repo, 'site/fail.mjs', "throw Error('site failure');");
+  const cli = (...args) => runCli(path.join(home, 'gate.mjs'), ['--cwd', repo, ...args]);
+  const before = sh(repo, ['status', '--porcelain']);
+  for (const [args, source, expected, passed, status] of [
+    [[], 'tool-default', path.join(home, 'test'), 1, 0],
+    [['--test-dir', 'site/test.mjs'], 'explicit', path.join(repo, 'site/test.mjs'), 2, 0],
+    [['--test-dir', 'site/fail.mjs'], 'explicit', path.join(repo, 'site/fail.mjs'), 0, 1],
+    [['--skip-tests', '--test-dir', 'site/test.mjs'], 'skipped', null, null, 0],
+  ]) {
+    const r = cli(...args, '--json');
+    assert.equal(r.status, status, r.stderr + r.stdout);
+    const result = JSON.parse(r.stdout);
+    assert.equal(result.tests.passed, passed);
+    assert.equal(result.tests.source, source);
+    assert.equal(result.tests.path, expected);
+    const human = cli(...args);
+    assert.equal(human.status, status);
+    const line = human.stdout.split('\n')[0];
+    assert.ok(line.includes(source), line);
+    if (expected) assert.ok(line.includes(expected), line);
+    else assert.ok(!line.includes('site/test.mjs'), line);
+    assert.match(line, / @ [0-9a-f]{7,40}$/);
+  }
+  assert.equal(sh(repo, ['status', '--porcelain']), before);
+});
+
+// Git 自带测试开关只作用于子进程，不修改配置、所有权或系统 ACL。
+test('R-041 所有权拒绝保留 Git 原因，不能被判为非仓库', t => {
+  const dir = makeRepo();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const env = { ...process.env, GIT_CONFIG_COUNT: '0', GIT_CONFIG_NOSYSTEM: '1',
+    GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null',
+    GIT_TEST_ASSUME_DIFFERENT_OWNER: '1' };
+  const result = spawnSync(process.execPath, [GATE, '--cwd', dir, '--json'], { env, encoding: 'utf8' });
+  assert.equal(result.status, 2, result.stderr + result.stdout);
+  const payload = JSON.parse(result.stdout);
+  assert.equal(payload.code, 'GIT_ACCESS_DENIED');
+  assert.match(payload.message, /dubious ownership/i);
+  assert.doesNotMatch(payload.message, /--global/);
+});
+
+test('R-041 路径不存在不应误报 Git 未安装', t => {
+  const repo = makeRepo();
+  t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
+  const result = runCli(GATE, ['--cwd', path.join(repo, 'missing-dir'), '--json']);
+  assert.equal(result.status, 2);
+  const error = JSON.parse(result.stdout);
+  assert.equal(error.code, 'GIT_ERROR');
+  assert.match(error.message, /missing-dir/);
 });

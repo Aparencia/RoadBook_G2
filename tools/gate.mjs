@@ -20,7 +20,8 @@ const USAGE = `用法：
   3. R-三位数字须在工作树 STATE.md 中有完整 token（两侧不紧邻 ASCII 字母数字）。
      G 加数字及可选的单个小写字母为历史兼容卡，其余卡号判红。
 
---skip-tests 仍查回执和卡号，仅供内部排查；发布读数不得使用。
+测试来源：tool-default 为工具自身的 tools/test/；explicit 为 --test-dir 指定的路径（相对目标仓库根或绝对路径）。
+--skip-tests 标为 skipped，仍查回执和卡号，仅供内部排查；发布读数不得使用。
 退出码：0 绿；1 红；2 环境或用法错误。`;
 
 class UsageError extends Error {}
@@ -181,7 +182,7 @@ export function main(argv) {
   const cwd = opts.cwd ? path.resolve(opts.cwd) : process.cwd();
   let root;
   try {
-    root = repoRoot(cwd);
+    root = repoRoot(cwd, { diagnose: true });
   } catch (err) {
     finish(opts, { ok: false, code: err.code ?? 'GIT_ERROR', message: err.message }, [`[红] ${err.code ?? 'GIT_ERROR'}：${err.message}`], 2);
     return;
@@ -205,7 +206,11 @@ export function main(argv) {
   const cards = checkCards(root, ids);
   const checksOk = tests.ok && receipts.ok && cards.ok;
 
-  const lines = [`gate · ${path.basename(root)} @ ${shortSha(root, head) ?? head.slice(0, 7)}`];
+  tests.source = tests.skipped ? 'skipped' : opts.testDir ? 'explicit' : 'tool-default';
+  tests.path = tests.skipped ? null : testDir;
+  // 维持五行门禁格式和行末提交号，供 A1 与回执审计读取。
+  const origin = tests.skipped ? 'skipped' : tests.source + ' ' + testDir.replace(/[\r\n]/g, ' ');
+  const lines = [`gate · ${path.basename(root)} [tests: ${origin}] @ ${shortSha(root, head) ?? head.slice(0, 7)}`];
   if (tests.skipped) lines.push('[跳过] tests（--skip-tests）');
   else {
     const counts = tests.passed !== null && tests.total !== null ? `${tests.passed}/${tests.total}` : `exit ${tests.exit}`;
