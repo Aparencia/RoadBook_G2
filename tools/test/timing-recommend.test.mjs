@@ -58,6 +58,15 @@ test('missing, failed or inconsistent evidence gives no recommendation', () => {
   }
 });
 
+for (const field of ['head', 'ledgerSha256']) {
+  test(`matching source snapshots reject an array wrapping a valid ${field}`, () => {
+    const input = fixture();
+    input.before[field] = [input.before[field]];
+    input.after[field] = [input.after[field]];
+    assert.deepEqual(recommend(input), { candidate: null, reason: 'SOURCE_MISSING_OR_CHANGED' });
+  });
+}
+
 test('matching reports must contain valid target phases', () => {
   for (const bad of [null, {}, { phase: ['build'] }, { phase: 'bad phase' }]) {
     const input = fixture();

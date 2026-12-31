@@ -37,6 +37,62 @@ function invoke(cwd, args, name = 'timing-baseline.mjs') {
 const card = ['--card', 'R-011'];
 const ledger = 'docs/timing/ledger.jsonl';
 
+function traceBaseline(launchFails = false) {
+  // Record both clock reads and spawn calls in order, outside the CLI's own runs.
+  const preload = `
+    import child from 'node:child_process';
+    import { syncBuiltinESMExports } from 'node:module';
+    const events = [];
+    const launchFails = ${launchFails};
+    const ticks = launchFails ? [0, 2, 7, 10] : [0, 2, 7, 20, 26, 30];
+    let seq = 0;
+    child.spawnSync = (exe, args) => {
+      events.push([exe, ...args]);
+      if (launchFails) return { pid: 0, status: null, signal: null, error: { code: 'ENOENT' } };
+      seq++;
+      return { pid: seq, status: 0, signal: null, stdout: JSON.stringify({ seq }) };
+    };
+    syncBuiltinESMExports();
+    process.on('exit', () => process.stderr.write(JSON.stringify(events)));
+    process.hrtime.bigint = () => {
+      const ms = ticks.shift();
+      events.push(ms);
+      return BigInt(ms) * 1000000n;
+    };
+  `;
+  const r = spawnSync(process.execPath, [
+    '--import', 'data:text/javascript,' + encodeURIComponent(preload),
+    scriptPath('timing-baseline.mjs'), ...card, '--repeat', '2',
+  ], { encoding: 'utf8' });
+  assert.equal(r.status, launchFails ? 2 : 0, r.stderr);
+  return { events: JSON.parse(r.stderr), data: JSON.parse(r.stdout) };
+}
+
+const query = [process.execPath, scriptPath('timing.mjs'), 'report', ...card, '--json'];
+
+test('baseline issues two distinct queries and excludes gaps from measured time', () => {
+  const { events, data: { runs, summary } } = traceBaseline();
+  assert.deepEqual(events, [0, 2, query, 7, 20, query, 26, 30]);
+  assert.deepEqual(runs.map(run => run.result.seq), [1, 2]);
+  assert.deepEqual(runs.map(run => run.elapsedMs), [5, 6]);
+  assert.equal(summary.toolGateMs, 11);
+  assert.equal(summary.wallMs, 30);
+});
+
+test('baseline stops on a failed launch without counting it as tool time', () => {
+  const { events, data } = traceBaseline(true);
+  assert.deepEqual(events, [0, 2, query, 7, 10]);
+  assert.equal(data.attempts, 1);
+  assert.equal(data.runs.length, 1);
+  assert.equal(data.runs[0].error, 'ENOENT');
+  assert.equal(data.runs[0].exitCode, null);
+  assert.equal(data.runs[0].elapsedMs, 5);
+  assert.equal(data.summary.wallMs, 10);
+  assert.equal(data.summary.toolGateMs, null);
+  assert.equal(data.summary.toolBasis, 'unknown');
+  assert.ok(data.summary.unknown.includes('toolGateMs'));
+});
+
 test('baseline repeats only report, preserving data and isolating target intervals', t => {
   const repo = makeRepo();
   t.after(() => fs.rmSync(repo, { recursive: true, force: true }));

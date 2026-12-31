@@ -15,8 +15,9 @@ function validRun(run, report) {
 }
 
 export function recommend({ card, before, after, report, baseline }) {
-  if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(before?.head) ||
-      !/^[a-f0-9]{64}$/.test(before?.ledgerSha256) || !isDeepStrictEqual(before, after)) {
+  if (typeof before?.head !== 'string' || typeof before.ledgerSha256 !== 'string' ||
+      !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(before.head) ||
+      !/^[a-f0-9]{64}$/.test(before.ledgerSha256) || !isDeepStrictEqual(before, after)) {
     return absent('SOURCE_MISSING_OR_CHANGED');
   }
   if (!CARD_RE.test(card) || report?.ok !== true || report.card !== card ||
