@@ -306,6 +306,39 @@ test('R-041 所有权拒绝保留 Git 原因，不能被判为非仓库', t => {
   assert.doesNotMatch(payload.message, /--global/);
 });
 
+for (const [entry, args] of [['gate', []], ['flow', ['--card', 'R-007']]]) {
+  function diagnose(cwd, env = {}) {
+    const r = spawnSync(process.execPath, [scriptPath(entry + '.mjs'), ...args, '--cwd', cwd, '--json'],
+      { env: { ...process.env, ...env }, encoding: 'utf8' });
+    assert.equal(r.status, 2, r.stderr + r.stdout);
+    return JSON.parse(r.stdout);
+  }
+
+  test('R-041 S1 ' + entry + ' 跟踪日志不能遮挡 Git 失败原因', t => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rb-trace-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    assert.equal(diagnose(dir, { GIT_TRACE: '1' }).code, 'NOT_A_REPO');
+    const repo = makeRepo();
+    t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
+    const error = diagnose(repo, { GIT_TRACE: '1', GIT_CONFIG_COUNT: '0', GIT_CONFIG_NOSYSTEM: '1',
+      GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null', GIT_TEST_ASSUME_DIFFERENT_OWNER: '1' });
+    assert.equal(error.code, 'GIT_ACCESS_DENIED');
+    assert.match(error.message, /dubious ownership/i);
+    assert.doesNotMatch(error.message, /trace:|--global/i);
+  });
+
+  test('R-041 S2 ' + entry + ' 路径中的权限词不能改变错误类型', t => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rb-path-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    for (const name of ['access denied demo', 'permission denied', 'dubious ownership', 'operation not permitted']) {
+      const error = diagnose(path.join(dir, name));
+      assert.equal(error.code, 'GIT_ERROR', name);
+      assert.ok(error.message.includes(name));
+    }
+    assert.deepEqual(fs.readdirSync(dir), []);
+  });
+}
+
 test('R-041 路径不存在不应误报 Git 未安装', t => {
   const repo = makeRepo();
   t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
