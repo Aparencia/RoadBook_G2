@@ -4,7 +4,7 @@ import { runA1 } from './lib/a1.mjs';
 
 const [action, id, ...extra] = process.argv.slice(2);
 if (action === '--help') {
-  console.log('node tools/a1.mjs start|resume|status|packet|review|decide|cancel <id>，start/review/decide 从 stdin 读取 JSON');
+  console.log('node tools/a1.mjs start|resume|status|packet|review|decide|export-review|cancel <id>，start/review/decide 从 stdin 读取 JSON');
 } else {
   try {
     if (extra.length) throw new Error('INVALID_ARGUMENTS');

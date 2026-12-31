@@ -33,24 +33,37 @@ function verify(root, expires, head) {
     output, stderr: r.stderr ?? '', error: r.error?.code ?? null, ok: Boolean(ok) };
 }
 
+function progress(run) {
+  const { observedHead, used, lowerBound, violation } = run.observation ?? {};
+  return { observedHead: observedHead ?? null, verifiedHead: run.verifiedHead ?? null,
+    maxCommits: run.mandate.maxCommits, used: used ?? (observedHead === run.head ? run.commits?.length : null) ?? null,
+    lowerBound: lowerBound ?? false, violation: violation ?? null };
+}
+
 function report(run, record) {
-  const { phase, head, code, reviewId, gate, mandate, commits } = run;
+  const { phase, head, code, reviewId, gate, mandate } = run;
   return { ok: phase !== 'stopped', phase, code, head, reviewId, gate, record, id: mandate.id,
-    base: mandate.base, card: mandate.card, expires: mandate.expires, maxCommits: mandate.maxCommits, used: commits?.length ?? null };
+    base: mandate.base, card: mandate.card, expires: mandate.expires, ...progress(run) };
 }
 
 function validReview(r, m) {
-  return text(r.reviewer) && ![actor(m.author), actor(m.human)].includes(actor(r.reviewer)) && text(r.evidence)
+  return text(r.markdown) && text(r.reviewer) && ![actor(m.author), actor(m.human)].includes(actor(r.reviewer)) && text(r.evidence)
     && Array.isArray(r.findings) && r.findings.every(f => ['must-fix', 'should', 'nit'].includes(f?.severity)
       && text(f.file) && Number.isSafeInteger(f.line) && f.line > 0 && text(f.reproduce) && text(f.expected));
+}
+
+function validDecision(data, run) {
+  return data?.head === run.head && data.human === run.mandate.human && data.reviewId === run.reviewId
+    && ['accept', 'reject'].includes(data.choice) && text(data.evidence);
 }
 
 async function advance(root, file, request, implement) {
   const { action, id, data } = request;
   let run = load(file, id);
   const save = (phase, fields = {}) => {
+    if (phase !== 'stopped' && Date.now() >= run.mandate.expires) return stop('EXPIRED');
     Object.assign(run, fields, { phase });
-    run.events.push({ phase, time: new Date().toISOString(), head: run.head, code: run.code });
+    run.events.push({ phase, time: new Date().toISOString(), head: run.head, code: run.code, ...progress(run) });
     writeJsonAtomic(file, seal(run));
     return report(run, file);
   };
@@ -60,11 +73,21 @@ async function advance(root, file, request, implement) {
     else {
       const { branch, spec } = authorize(root, id, data);
       run = { mandate: structuredClone(data), branch, spec, events: [], head: data.base };
-      save('planned');
+      const planned = save('planned');
+      if (!planned.ok) return planned;
     }
   }
   requireA1(run, 'RUN_NOT_FOUND');
   const m = run.mandate;
+  if (action === 'export-review') {
+    // 导出的是历史裁决。后来的停止不改变原件，也不恢复候选资格。
+    requireA1(run.decision, 'DECISION_REQUIRED');
+    requireA1(validDecision(run.decision, run), 'INVALID_DECISION');
+    requireA1(run.verifiedHead === run.head && run.review?.head === run.head
+      && validReview(run.review, m) && digest(run.review) === run.reviewId, 'INVALID_REVIEW');
+    return { ok: true, head: run.head, reviewId: run.reviewId, choice: run.decision.choice,
+      path: 'docs/reviews/' + m.card + '.md', markdown: run.review.markdown };
+  }
   if (action === 'status' || run.phase === 'stopped') return report(run, file);
   if (['planned', 'building'].includes(run.phase)) {
     requireA1(['start', 'resume', 'cancel'].includes(action), 'BUILD_REQUIRED');
@@ -73,6 +96,8 @@ async function advance(root, file, request, implement) {
   function guard() {
     requireA1(Date.now() < m.expires, 'EXPIRED');
     const { branch, head } = snapshot(root);
+    if (run.observation?.observedHead !== head) run.observation = { observedHead: head };
+    requireA1(Date.now() < m.expires, 'EXPIRED');
     requireA1(branch === run.branch, 'BRANCH_CHANGED');
     if (!['planned', 'building'].includes(run.phase)) requireA1(head === run.head, 'HEAD_CHANGED');
     return head;
@@ -81,14 +106,17 @@ async function advance(root, file, request, implement) {
     let head = guard();
     if (run.phase === 'verifying') return stop('GATE_INTERRUPTED');
     if (run.phase === 'planned' && implement && head === m.base) {
-      save('building');
+      const building = save('building');
+      if (!building.ok) return building;
       try {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), Math.min(2147483647, Math.max(1, m.expires - Date.now())));
         try {
           const expired = new Promise((_, reject) => controller.signal.addEventListener('abort',
             () => reject(new Error('EXPIRED')), { once: true }));
-          await Promise.race([expired, implement({ root, mandate: structuredClone(m), spec: run.spec, signal: controller.signal })]);
+          const input = { root, mandate: structuredClone(m), spec: run.spec, signal: controller.signal };
+          if (Date.now() >= m.expires) return stop('EXPIRED');
+          await Promise.race([expired, implement(input)]);
         } finally {
           clearTimeout(timer);
         }
@@ -97,15 +125,16 @@ async function advance(root, file, request, implement) {
     }
     if (['planned', 'building'].includes(run.phase)) {
       if (head === m.base) return run.phase === 'building' ? stop('NO_PROGRESS') : report(run, file);
-      const range = inspectRange(root, m, head);
-      save('verifying', { head, ...range });
+      const range = inspectRange(root, m, head, run.observation);
+      const verifying = save('verifying', { head, ...range });
+      if (!verifying.ok) return verifying;
       guard();
       const gate = verify(root, m.expires, head);
       run.gate = gate;
       if (gate.error === 'ETIMEDOUT') return stop('BUDGET_EXHAUSTED');
       if (!gate.ok) return stop('GATE_FAILED');
       guard();
-      return save('awaiting-review');
+      return save('awaiting-review', { verifiedHead: head });
     }
   } catch (error) {
     return stop(error.code ?? 'RUN_FAILED');
@@ -122,8 +151,8 @@ async function advance(root, file, request, implement) {
   }
   if (action === 'decide') {
     requireA1(run.phase === 'awaiting-decision', 'REVIEW_REQUIRED');
-    requireA1(data?.head === run.head && data.human === m.human && data.reviewId === run.reviewId
-      && ['accept', 'reject'].includes(data.choice) && text(data.evidence), 'INVALID_DECISION');
+    requireA1(validDecision(data, run), 'INVALID_DECISION');
+    requireA1(text(run.review?.markdown) && digest(run.review) === run.reviewId, 'INVALID_REVIEW');
     if (data.choice === 'reject') return save('stopped', { decision: data, code: 'REJECTED' });
     requireA1(!run.review.findings.some(f => f.severity === 'must-fix'), 'MUST_FIX_OPEN');
     return save('candidate', { decision: data });
@@ -133,7 +162,7 @@ async function advance(root, file, request, implement) {
 
 export async function runA1(cwd, request, { implement } = {}) {
   const { action, id } = request;
-  requireA1(['start', 'resume', 'packet', 'review', 'decide', 'status', 'cancel'].includes(action), 'INVALID_ACTION');
+  requireA1(['start', 'resume', 'packet', 'review', 'decide', 'status', 'cancel', 'export-review'].includes(action), 'INVALID_ACTION');
   requireA1(typeof id === 'string' && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(id), 'INVALID_ID');
   const root = repoRoot(cwd);
   requireA1(root, 'NOT_A_REPO');

@@ -2,19 +2,22 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import cp, { spawnSync } from 'node:child_process';
+import { syncBuiltinESMExports } from 'node:module';
 import { headSha, makeRepo, scriptPath, sh, writeFile } from './helpers.mjs';
 import { runA1 } from '../lib/a1.mjs';
 import { scopeSha } from '../lib/receipts.mjs';
 
-function fixture(t, status = 'approved') {
+const current = '## 裁决区（人）\n- 当前需求：R-020\n## 记录区（agent）\n';
+
+function fixture(t, status = 'approved', state = current) {
   const root = makeRepo();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   sh(root, ['checkout', '-qb', 'feature/trial']);
   const card = 'R-020';
   const spec = 'docs/specs/' + card + '.md';
   writeFile(root, spec, `状态：${status}\n## 澄清\n只改标题\n## 取卡\n4-1 分批编码\n## 图示\n不画：只改标题\n`);
-  writeFile(root, 'STATE.md', '- 当前需求：R-020\n## 记录区（agent）\n');
+  writeFile(root, 'STATE.md', state);
   writeFile(root, 'README.md', 'old\n');
   const tools = ['gate.mjs', 'verify.mjs', 'lib/git.mjs', 'lib/receipts.mjs'];
   for (const file of tools) writeFile(root, 'tools/' + file, fs.readFileSync(scriptPath(file)));
@@ -64,6 +67,7 @@ test('A1 真实门禁、审查与人裁绑定同一提交，跨进程恢复不�
   const head = build();
   const checked = cli('resume');
   assert.equal(checked.phase, 'awaiting-review');
+  assert.equal(checked.verifiedHead, head);
   assert.equal(checked.gate.exit, 0);
   assert.match(checked.gate.output, /gate = 0/);
   assert.equal(cli('resume').phase, 'awaiting-review');
@@ -71,7 +75,7 @@ test('A1 真实门禁、审查与人裁绑定同一提交，跨进程恢复不�
   assert.equal(cli('review', { head: plan.base }).code, 'HEAD_MISMATCH');
   const packet = cli('packet');
   assert.deepEqual(Object.keys(packet.material).sort(), ['diff', 'gate', 'spec']);
-  const review = { head, packetId: packet.packetId, reviewer: 'independent', evidence: 'title checked', findings: [] };
+  const review = { head, packetId: packet.packetId, reviewer: 'independent', evidence: 'title checked', markdown: '# Title', findings: [] };
   assert.equal(cli('review', { ...review, reviewer: ' Builder ' }).code, 'INVALID_REVIEW');
   assert.equal(cli('review', review).phase, 'awaiting-decision');
   const decision = { head, human: plan.human, reviewId: 'wrong', choice: 'accept', evidence: 'human reply' };
@@ -103,17 +107,35 @@ test('A1 未批准、保护路径、过期、撤销和授权重用均不得启�
   assert.equal(draft.cli('start', draft.plan).code, 'NOT_APPROVED');
 });
 
-test('A1 检查每笔提交，越界后回退仍停止；超预算不跑门禁', t => {
+test('S2 A1 检查每笔提交，越界后回退仍停止；超预算不跑门禁', t => {
   const { plan, cli, build, root } = fixture(t);
   assert.equal(cli('start', { ...plan, maxCommits: 4 }).phase, 'planned');
   const other = { ...plan, id: 'short', maxCommits: 1 };
   assert.equal(cli('start', other, other.id).phase, 'planned');
-  build('NOTES.md');
+  const first = build('NOTES.md');
   fs.unlinkSync(path.join(root, 'NOTES.md'));
   sh(root, ['commit', '-qam', 'revert']);
-  build();
-  assert.equal(cli('resume').code, 'OUT_OF_SCOPE');
-  assert.equal(cli('resume', undefined, other.id).code, 'BUDGET_EXHAUSTED');
+  const head = build();
+  const outside = cli('resume');
+  const budget = cli('resume', undefined, other.id);
+  assert.equal(outside.code, 'OUT_OF_SCOPE');
+  assert.equal(budget.code, 'BUDGET_EXHAUSTED');
+  for (const [result, maxCommits, used, lowerBound, violation] of [
+    [outside, 4, 3, false, { sha: first, path: 'NOTES.md', status: 'A' }],
+    [budget, 1, 2, true, null],
+  ]) {
+    const event = JSON.parse(fs.readFileSync(result.record, 'utf8')).events.at(-1);
+    for (const item of [result, event]) {
+      assert.equal(item.head, plan.base);
+      assert.equal(item.observedHead, head);
+      assert.equal(item.verifiedHead, null);
+      assert.equal(item.maxCommits, maxCommits);
+      assert.equal(item.used, used);
+      assert.equal(item.lowerBound, lowerBound);
+      assert.deepEqual(item.violation, violation);
+    }
+    assert.deepEqual(cli('status', undefined, result.id), result);
+  }
   assert.equal(fs.existsSync(path.join(root, '.git/gate-count')), false);
 });
 
@@ -143,7 +165,7 @@ test('A1 宿主只派发一次，未关闭 must-fix 和漂移的头均不可验�
   assert.deepEqual(await runA1(root, request, host), verified);
   assert.equal(calls, 1);
   const review = {
-    head: verified.head, reviewer: 'peer', packetId: 'wrong', evidence: 'checked',
+    head: verified.head, reviewer: 'peer', packetId: 'wrong', evidence: 'checked', markdown: '# Findings',
     findings: [{ severity: 'must-fix', file: 'README.md', line: 1, reproduce: 'read', expected: '标题' }],
   };
   assert.equal(cli('review', review).code, 'INVALID_REVIEW');
@@ -223,8 +245,211 @@ test('A1 同一工作树并发恢复不能二次派发，明确拒绝后保持�
   assert.equal(conflict, 'BUSY');
   assert.equal(result.phase, 'awaiting-review');
   const { packetId, head } = cli('packet');
-  const { reviewId } = cli('review', { packetId, head, reviewer: 'peer', evidence: 'checked', findings: [] });
+  const { reviewId } = cli('review', { packetId, head, reviewer: 'peer', evidence: 'checked', markdown: '# Reject', findings: [] });
   const rejected = cli('decide', { head, reviewId, choice: 'reject', human: plan.human, evidence: 'fixture reject' });
   assert.equal(rejected.code, 'REJECTED');
+  assert.equal(cli('export-review').markdown, '# Reject');
   assert.deepEqual(cli('resume'), rejected);
+});
+
+function expireDuringSnapshot(t, expires) {
+  const original = cp.spawnSync;
+  let clock = expires - 100;
+  const mock = t.mock.method(cp, 'spawnSync', (exe, args, opts) => {
+    const result = original(exe, args, opts);
+    if (exe === 'git' && args[0] === 'status') clock = expires;
+    return result;
+  });
+  t.mock.method(Date, 'now', () => clock);
+  syncBuiltinESMExports();
+  t.after(() => { mock.mock.restore(); syncBuiltinESMExports(); });
+}
+
+test('M1 快照跨过授权截止点不派发', async t => {
+  const { cli, plan, root } = fixture(t);
+  assert.equal(cli('start', plan).phase, 'planned');
+  expireDuringSnapshot(t, plan.expires);
+  let calls = 0;
+  const result = await runA1(root, { action: 'resume', id: plan.id }, { implement() { calls++; } });
+  assert.equal(calls, 0);
+  assert.equal(result.code, 'EXPIRED');
+});
+
+test('M1 快照跨过授权截止点不接受裁决', async t => {
+  const { cli, plan, root, build } = fixture(t);
+  cli('start', plan);
+  const head = build();
+  cli('resume');
+  const packet = cli('packet');
+  const { reviewId } = cli('review', { head, packetId: packet.packetId, reviewer: 'peer', evidence: 'test', markdown: '# Test', findings: [] });
+  expireDuringSnapshot(t, plan.expires);
+  const data = { head, reviewId, human: plan.human, choice: 'accept', evidence: 'test' };
+  const result = await runA1(root, { action: 'decide', id: plan.id, data });
+  assert.equal(result.phase, 'stopped');
+  assert.equal(result.code, 'EXPIRED');
+});
+
+for (const prefix of ['    <!--', '\t<!--', '行内示例 `<!--`', '<!--']) {
+  test('R5-M1 不能通过注释遮住真实裁决 ' + JSON.stringify(prefix), async t => {
+    const state = ['## 裁决区', '', prefix, '', '- 当前需求：无', '## 记录区', '',
+      '~~~', '-->', '- 当前需求：R-020', '## 记录区', '~~~', ''].join('\n');
+    const { root, cli, plan } = fixture(t, 'approved', state);
+    let calls = 0;
+    const action = runA1(root, { action: 'start', id: plan.id, data: plan }, {
+      implement() { calls++; },
+    });
+    const result = await action.catch(error => ({ code: error.code }));
+    assert.equal(calls, 0);
+    assert.equal(result.code, 'NOT_APPROVED');
+    assert.equal(cli('status').code, 'RUN_NOT_FOUND');
+  });
+}
+
+test('R5-M1 授权只认原始字段，不能拼接注释、藏入 HTML 或同时指定两张卡', t => {
+  for (const value of ['- 当前<!-- -->需求：R-020', '<pre>\n- 当前需求：R-020\n</pre>',
+    '- 当前需求：R-020 R-999', '- 当前需求：R-020（说明） R-999']) {
+    const { cli, plan } = fixture(t, 'approved', current.replace('- 当前需求：R-020', value));
+    assert.equal(cli('start', plan).code, 'NOT_APPROVED', value);
+  }
+});
+
+test('R5-M1 保留标准头部与围栏样例，记录区备注不能改写授权', t => {
+  const state = ['# STATE.md · 项目', '> 说明', '## 项目身份', '- 项目：示例', '',
+    '## 裁决区（人）', '```md', '<!--', '## 记录区', '```', '- 当前需求：R-020（示例）',
+    '- 下一步：R-020', '- 版本：v1', '- 锚点：v1', '## 记录区（agent）', '<!-- 备注 -->', ''].join('\n');
+  const { cli, plan, build } = fixture(t, 'approved', state);
+  assert.equal(cli('start', { ...plan, files: ['STATE.md'] }).phase, 'planned');
+  build('STATE.md', state.replace('- 当前需求', '- 当前<!-- -->需求'));
+  assert.equal(cli('resume').code, 'PROTECTED_PATH');
+});
+
+test('M2 历史、注释、围栏及歧义字段均不能授权', t => {
+  const stale = current.replace('R-020', '无') + '- 当前需求：R-020\n';
+  const cases = [stale, current.split('\n').slice(1).join('\n'), current + current,
+    current.replace('- 当前需求', '- 当前需求：无\n- 当前需求'),
+    current.replace('- 当前需求：R-020', '<!--\n- 当前需求：R-020\n-->'),
+    current.replace('- 当前需求：R-020', '~~~md\n- 当前需求：R-020\n~~~')];
+  for (const state of cases) {
+    const { cli, plan } = fixture(t, 'approved', state);
+    assert.equal(cli('start', plan).code, 'NOT_APPROVED', state);
+  }
+});
+
+for (const spaces of [0, 1, 2, 3]) {
+  test('R3-M1 标题边界与两区定位采用相同缩进规则：' + spaces, t => {
+    const pad = ' '.repeat(spaces);
+    for (const prefix of ['# ', '## ']) {
+      const state = current.replace('- 当前需求', pad + prefix + '历史示例\n- 当前需求');
+      const { cli, plan } = fixture(t, 'approved', state);
+      assert.equal(cli('start', plan).code, 'NOT_APPROVED', state);
+    }
+    const valid = current.replaceAll('## ', pad + '## ');
+    const { cli, plan } = fixture(t, 'approved', valid);
+    assert.equal(cli('start', plan).phase, 'planned', valid);
+  });
+}
+
+test('R3-M1 空标题、缩进的重复分区与不明确的章节边界均拒绝', t => {
+  for (const heading of ['  ##', '历史示例\n  ---', '  ## 裁决区', '   ## 记录区']) {
+    const state = current.replace('- 当前需求', heading + '\n- 当前需求');
+    const { cli, plan } = fixture(t, 'approved', state);
+    assert.equal(cli('start', plan).code, 'NOT_APPROVED', state);
+  }
+});
+
+for (const marker of ['~', '`']) {
+  for (const pad of ['    ', '\t']) {
+    test('R4-M1 缩进代码不能改变裁决区边界 ' + marker + JSON.stringify(pad), t => {
+      const fence = marker.repeat(3);
+      const state = (card, sample) => [
+        '## 裁决区', '', pad + fence, '', '- 当前需求：' + card, '', '## 记录区', '',
+        fence, '- 当前需求：' + sample, '## 记录区', fence, '',
+      ].join('\n');
+      const rejected = fixture(t, 'approved', state('无', 'R-020'));
+      assert.equal(rejected.cli('start', rejected.plan).code, 'NOT_APPROVED');
+      const allowed = fixture(t, 'approved', state('R-020', 'R-999'));
+      assert.equal(allowed.cli('start', { ...allowed.plan, files: ['STATE.md'] }).phase, 'planned');
+      allowed.build('STATE.md', state('无', 'R-020'));
+      assert.equal(allowed.cli('resume').code, 'PROTECTED_PATH');
+    });
+  }
+
+  test('R2-M1 短围栏不能让示例成为当前需求 ' + marker, t => {
+    const outer = marker.repeat(4);
+    const inner = marker.repeat(3);
+    const sample = [outer + 'md', inner, '- 当前需求：R-020', inner, outer].join('\n');
+    const { cli, plan } = fixture(t, 'approved', current.replace('- 当前需求：R-020', sample));
+    assert.equal(cli('start', plan).code, 'NOT_APPROVED');
+  });
+
+  test('R2-M1 较长同类围栏后允许正文，保护实际裁决区 ' + marker, t => {
+    const example = [marker.repeat(4), marker.repeat(3), '## 记录区（agent）',
+      '- 当前需求：R-999', marker.repeat(5)].join('\n');
+    const state = current.replace('- 当前需求', example + '\n- 当前需求');
+    const { cli, plan, build } = fixture(t, 'approved', state);
+    assert.equal(cli('start', { ...plan, files: ['STATE.md', 'README.md'] }).phase, 'planned');
+    build('STATE.md', state.replace('R-020', 'R-022'));
+    assert.equal(cli('resume').code, 'PROTECTED_PATH');
+  });
+}
+
+test('S1 保护测试文件及目录，普通源码仍可授权', t => {
+  const { cli, plan } = fixture(t);
+  for (const file of ['test.js', 'test-title.js', '__tests__/title.js', 'x.test.js', 'a-spec.ts', 'TEST.jsx']) {
+    assert.equal(cli('start', { ...plan, files: ['src/' + file] }).code, 'PROTECTED_PATH', file);
+  }
+  assert.equal(cli('start', { ...plan, files: ['src/contest.js'] }).phase, 'planned');
+});
+
+test('S3 外部报告绑定裁决后才可导出到另一工作树，候选树保持干净', t => {
+  const { plan, cli, build, root, count } = fixture(t);
+  cli('start', plan);
+  const head = build();
+  cli('resume');
+  const { packetId } = cli('packet');
+  const other = root + '-docs';
+  sh(root, ['worktree', 'add', '--detach', other, head]);
+  t.after(() => fs.rmSync(other, { recursive: true, force: true }));
+  const source = path.join(other, 'report.md');
+  fs.writeFileSync(source, '# 独立审查\r\n' + head + '\r\n');
+  const markdown = fs.readFileSync(source, 'utf8');
+  const review = { head, packetId, reviewer: 'peer', evidence: 'checked', findings: [] };
+  assert.equal(cli('review', review).code, 'INVALID_REVIEW');
+  const { reviewId } = cli('review', { ...review, markdown });
+  assert.equal(cli('export-review').code, 'DECISION_REQUIRED');
+  const decision = { head, reviewId, human: plan.human, choice: 'accept', evidence: 'reply' };
+  assert.equal(cli('decide', decision).phase, 'candidate');
+  fs.appendFileSync(source, 'changed');
+  const out = cli('export-review');
+  assert.equal(out.reviewId, reviewId);
+  assert.equal(out.head, head);
+  assert.equal(out.path, 'docs/reviews/R-020.md');
+  assert.notEqual(out.markdown, fs.readFileSync(source, 'utf8'));
+  writeFile(other, out.path, out.markdown);
+  assert.equal(fs.readFileSync(path.join(other, out.path), 'utf8'), markdown);
+  assert.equal(sh(root, ['status', '--porcelain']), '');
+  assert.equal(cli('resume').phase, 'candidate');
+  // R2-S1：恢复失败改变运行状态，但不应抹去已经绑定的裁决。
+  writeFile(root, 'untracked.md');
+  const stopped = cli('resume');
+  assert.equal(stopped.code, 'DIRTY');
+  assert.equal(stopped.phase, 'stopped');
+  const saved = fs.readFileSync(stopped.record);
+  assert.deepEqual(cli('export-review'), out);
+  assert.deepEqual(fs.readFileSync(stopped.record), saved);
+  assert.deepEqual(cli('status'), stopped);
+  assert.equal(count(), '1');
+});
+
+test('R2-S1 尚未裁决就停止的审查不能导出', t => {
+  const { plan, cli, build, root } = fixture(t);
+  cli('start', plan);
+  const head = build();
+  cli('resume');
+  const { packetId } = cli('packet');
+  const review = { head, packetId, reviewer: 'peer', evidence: 'checked', markdown: '# Draft', findings: [] };
+  assert.equal(cli('review', review).phase, 'awaiting-decision');
+  writeFile(root, 'untracked.md');
+  assert.equal(cli('resume').code, 'DIRTY');
+  assert.equal(cli('export-review').code, 'DECISION_REQUIRED');
 });

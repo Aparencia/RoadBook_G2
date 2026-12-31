@@ -178,20 +178,28 @@ function tableHasContent(rows) {
  * 状态化扫描 Markdown：HTML 注释（含未闭合到文末）不是正文，注释里的标题/围栏不生效；
  * 代码围栏内的 `## 标题` 也只是模板内容，围栏内非空行单独标记供“真实图/代码内容”正控。
  */
-function scanMarkdown(text) {
+export function scanMarkdown(text) {
   const entries = [];
   let fence = null;
   let inComment = false;
   for (const raw of text.split(/\r?\n/)) {
-    const trimmedRaw = raw.trim();
     if (fence) {
-      const closes = trimmedRaw.length >= 3 && [...trimmedRaw].every((ch) => ch === fence);
-      if (closes) {
+      // 示例中的短围栏仍属于代码，只有同类且至少等长的标记才结束当前块。
+      const closing = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(raw);
+      if (closing && closing[1].startsWith(fence)) {
         entries.push({ kind: 'fence', text: '' });
         fence = null;
       } else {
         entries.push({ kind: 'fenceContent', text: raw });
       }
+      continue;
+    }
+
+    // 与闭围栏一样按原行认 0–3 个空格。去注释、去缩进都可能凭空制造围栏。
+    const open = !inComment && /^ {0,3}(`{3,}|~{3,})/.exec(raw);
+    if (open && (open[1][0] === '~' || !raw.slice(open[0].length).includes('`'))) {
+      fence = open[1];
+      entries.push({ kind: 'fence', text: '' });
       continue;
     }
 
@@ -218,13 +226,7 @@ function scanMarkdown(text) {
       }
     }
 
-    const open = /^(`{3,}|~{3,})/.exec(out.trim());
-    if (open) {
-      fence = open[1][0];
-      entries.push({ kind: 'fence', text: '' });
-    } else {
-      entries.push({ kind: 'text', text: out });
-    }
+    entries.push({ kind: 'text', text: out });
   }
   return entries;
 }

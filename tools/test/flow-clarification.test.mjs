@@ -7,6 +7,20 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeRepo, runCli, scriptPath, sh, writeFile } from './helpers.mjs';
+import { scanMarkdown } from '../lib/flow.mjs';
+
+test('R4-M1 开闭围栏使用原行缩进，注释和非法信息串不能制造开围栏', () => {
+  for (const marker of ['~~~', '```']) {
+    for (const pad of ['', ' ', '  ', '   ']) {
+      const block = [pad + marker + 'md', '    ' + marker, pad + marker, '正文'];
+      assert.deepEqual(scanMarkdown(block.join('\n')).map(row => row.kind),
+        ['fence', 'fenceContent', 'fence', 'text']);
+    }
+  }
+  for (const line of ['<!-- 示例 -->~~~', '```a`b', '  \t~~~']) {
+    assert.equal(scanMarkdown(line + '\n正文')[1].kind, 'text');
+  }
+});
 
 const FLOW = scriptPath('flow.mjs');
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
