@@ -1,12 +1,16 @@
 import { isDeepStrictEqual } from 'node:util';
-import { CARD_RE } from './timing.mjs';
+import { CARD_RE, PHASE_RE, normalizeTimestamp } from './timing.mjs';
 
 const ms = n => Number.isSafeInteger(n) && n >= 0;
 const absent = reason => ({ candidate: null, reason });
 
 function validRun(run, report) {
-  return run?.exitCode === 0 && run.signal === null && run.error === null &&
-    ms(run.elapsedMs) && Number.isFinite(Date.parse(run.start)) && Number.isFinite(Date.parse(run.end)) &&
+  if (typeof run?.start !== 'string' || typeof run.end !== 'string') return false;
+  const start = normalizeTimestamp(run.start);
+  const end = normalizeTimestamp(run.end);
+  // Wall timestamps describe the sample, not its monotonic elapsed time.
+  return run.exitCode === 0 && run.signal === null && run.error === null &&
+    ms(run.elapsedMs) && start.ok && end.ok && start.ms <= end.ms &&
     isDeepStrictEqual(run.result, report);
 }
 
@@ -17,6 +21,9 @@ export function recommend({ card, before, after, report, baseline }) {
   }
   if (!CARD_RE.test(card) || report?.ok !== true || report.card !== card ||
       !Array.isArray(report.phases) || !report.phases.length) return absent('NO_REPORT');
+  for (const item of report.phases) {
+    if (typeof item?.phase !== 'string' || !PHASE_RE.test(item.phase)) return absent('NO_REPORT');
+  }
   const runs = baseline?.runs;
   if (baseline?.ok !== true || baseline.card !== card || baseline.attempts !== 2 ||
       !Array.isArray(runs) || runs.length !== 2 || !runs.every(r => validRun(r, report))) {

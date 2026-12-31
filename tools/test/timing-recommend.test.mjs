@@ -58,6 +58,37 @@ test('missing, failed or inconsistent evidence gives no recommendation', () => {
   }
 });
 
+test('matching reports must contain valid target phases', () => {
+  for (const bad of [null, {}, { phase: ['build'] }, { phase: 'bad phase' }]) {
+    const input = fixture();
+    input.report.phases = [bad];
+    for (const run of input.baseline.runs) run.result = structuredClone(input.report);
+    assert.deepEqual(recommend(input), { candidate: null, reason: 'NO_REPORT' });
+  }
+});
+
+test('samples need ordered ISO timestamps independent of monotonic durations', () => {
+  for (const fields of [
+    { start: 0 }, { end: 0 }, { end: '1970-02-30T00:00:00Z' },
+    { end: '1969-12-30T00:00:00Z' },
+  ]) {
+    const input = fixture();
+    Object.assign(input.baseline.runs[0], fields);
+    assert.deepEqual(recommend(input), { candidate: null, reason: 'INCONSISTENT_RUNS' });
+  }
+  const input = fixture();
+  input.baseline.runs[0].end = input.baseline.runs[0].start;
+  assert.deepEqual(recommend(input).candidate.facts.elapsedMs, [1000, 1]);
+});
+
+test('a signal or query error independently disqualifies an otherwise successful run', () => {
+  for (const fields of [{ signal: 'SIGTERM' }, { error: 'INVALID_OUTPUT' }]) {
+    const input = fixture();
+    Object.assign(input.baseline.runs[1], fields);
+    assert.deepEqual(recommend(input), { candidate: null, reason: 'INCONSISTENT_RUNS' });
+  }
+});
+
 test('CLI reads fixed commands without changing the ledger or working tree', t => {
   const cwd = makeRepo();
   t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
