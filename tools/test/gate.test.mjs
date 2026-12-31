@@ -207,3 +207,45 @@ test('R018S2 历史 G1a 不要求 STATE 登记且不计入需求卡数', t => {
   assert.deepEqual(JSON.parse(r.stdout).cards,
     { ok: true, total: 0, matched: 0, missing: [], invalid: [], legacy: ['G1a'] });
 });
+
+for (const json of [false, true]) {
+  test('M3 测试期间 HEAD 推进使门禁失效 ' + (json ? 'JSON' : '文本'), t => {
+    const repo = makeRepo();
+    t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
+    const head = commitWithReceipt(repo);
+    writeFile(repo, 'drift.test.mjs', `
+      import test from 'node:test';
+      import { execFileSync } from 'node:child_process';
+      test('advance', () => {
+        execFileSync('git', ['commit', '--allow-empty', '-qm', 'move']);
+      });
+    `);
+    const args = ['--cwd', repo, '--test-dir', 'drift.test.mjs'];
+    const r = runCli(GATE, json ? [...args, '--json'] : args);
+    const observedHead = headSha(repo);
+    console.log({ head, observedHead, exit: r.status }, r.stdout.trim());
+    assert.notEqual(observedHead, head);
+    assert.equal(r.status, 1);
+    if (json) {
+      const result = JSON.parse(r.stdout);
+      assert.equal(result.ok, false);
+      assert.equal(result.code, 1);
+      assert.equal(result.head, head);
+      assert.equal(result.observedHead, observedHead);
+      assert.equal(result.error, 'HEAD_CHANGED');
+      assert.equal(result.tests.ok, true);
+    } else {
+      assert.ok(r.stdout.includes('@ ' + head.slice(0, 7)));
+      assert.ok(r.stdout.includes(observedHead));
+      assert.match(r.stdout, /\[红\] HEAD_CHANGED/);
+      assert.match(r.stdout, /gate = 1/);
+    }
+  });
+}
+
+test('N1 帮助说明全历史共用批号表', () => {
+  const r = runCli(GATE, ['--help']);
+  assert.equal(r.status, 0);
+  assert.match(r.stdout, /含根提交的固定历史共用批号表/);
+  assert.doesNotMatch(r.stdout, /根提交单独校验/);
+});

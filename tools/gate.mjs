@@ -16,7 +16,7 @@ const USAGE = `用法：
 
 判据：
   1. node --test tools/test/ 退出 0，且实际执行数（passed）> 0、失败数 = 0
-  2. 全部提交回执五字段自洽（根提交单独校验 + 根之后的区间），黄也判红
+  2. 全部提交回执五字段自洽（含根提交的固定历史共用批号表），黄也判红
   3. R-三位数字须在工作树 STATE.md 中有完整 token（两侧不紧邻 ASCII 字母数字）。
      G 加数字及可选的单个小写字母为历史兼容卡，其余卡号判红。
 
@@ -203,9 +203,9 @@ export function main(argv) {
   const ids = new Set();
   const receipts = runReceipts(root, head, ids);
   const cards = checkCards(root, ids);
-  const ok = tests.ok && receipts.ok && cards.ok;
+  const checksOk = tests.ok && receipts.ok && cards.ok;
 
-  const lines = [`gate · ${path.basename(root)} @ ${shortSha(root, 'HEAD')}`];
+  const lines = [`gate · ${path.basename(root)} @ ${shortSha(root, head) ?? head.slice(0, 7)}`];
   if (tests.skipped) lines.push('[跳过] tests（--skip-tests）');
   else {
     const counts = tests.passed !== null && tests.total !== null ? `${tests.passed}/${tests.total}` : `exit ${tests.exit}`;
@@ -227,11 +227,16 @@ export function main(argv) {
     lines.push('      tests 输出末 25 行：');
     for (const line of tests.tail.split(/\r?\n/)) lines.push(`      ${line}`);
   }
+  const observedHead = resolveCommit(root, 'HEAD');
+  const changed = observedHead !== head;
+  const ok = checksOk && !changed;
+  if (changed) lines.push(`[红] HEAD_CHANGED 核查 ${head}，结束时 ${observedHead ?? '无法解析'}，请重跑`);
   lines.push(`gate = ${ok ? 0 : 1}`);
 
   finish(
     opts,
-    { ok, code: ok ? 0 : 1, cwd: root, head, tests, receipts, cards },
+    { ok, code: ok ? 0 : 1, cwd: root, head, tests, receipts, cards,
+      ...(changed ? { error: 'HEAD_CHANGED', observedHead } : {}) },
     lines,
     ok ? 0 : 1,
   );
