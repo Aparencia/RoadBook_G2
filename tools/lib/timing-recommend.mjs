@@ -1,0 +1,43 @@
+import { isDeepStrictEqual } from 'node:util';
+import { CARD_RE } from './timing.mjs';
+
+const ms = n => Number.isSafeInteger(n) && n >= 0;
+const absent = reason => ({ candidate: null, reason });
+
+function validRun(run, report) {
+  return run?.exitCode === 0 && run.signal === null && run.error === null &&
+    ms(run.elapsedMs) && Number.isFinite(Date.parse(run.start)) && Number.isFinite(Date.parse(run.end)) &&
+    isDeepStrictEqual(run.result, report);
+}
+
+export function recommend({ card, before, after, report, baseline }) {
+  if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(before?.head) ||
+      !/^[a-f0-9]{64}$/.test(before?.ledgerSha256) || !isDeepStrictEqual(before, after)) {
+    return absent('SOURCE_MISSING_OR_CHANGED');
+  }
+  if (!CARD_RE.test(card) || report?.ok !== true || report.card !== card ||
+      !Array.isArray(report.phases) || !report.phases.length) return absent('NO_REPORT');
+  const runs = baseline?.runs;
+  if (baseline?.ok !== true || baseline.card !== card || baseline.attempts !== 2 ||
+      !Array.isArray(runs) || runs.length !== 2 || !runs.every(r => validRun(r, report))) {
+    return absent('INCONSISTENT_RUNS');
+  }
+  // The fixed baseline runs sequentially on one monotonic clock.
+  const elapsedMs = runs.map(r => r.elapsedMs);
+  const total = elapsedMs[0] + elapsedMs[1];
+  const summary = baseline.summary;
+  if (!ms(summary?.wallMs) || summary.wallMs < total || summary.toolGateMs !== total ||
+      summary.toolBasis !== (total === 0 ? 'zero' : 'measured')) return absent('INVALID_TIMING');
+
+  return { candidate: {
+    source: { ...before, card, commands: [
+      'node tools/timing.mjs report --card ' + card + ' --json',
+      'node tools/timing-baseline.mjs --card ' + card + ' --repeat 2',
+    ], samples: runs.map(({ start, end }) => ({ start, end })) },
+    facts: { attempts: runs.length, matches: runs.length, elapsedMs, wallMs: summary.wallMs, toolGateMs: total },
+    impact: { repeatMs: elapsedMs[1], savingsMs: null,
+      limit: '仅测得本次重复查询耗时。样本不足，缺少独立对照，不能判断是否提速或该次读取是否可省。' },
+    next: '在下次同类任务中核对再次查询前账本是否变化，以及第二次结果是否影响下一步。',
+    verify: '固定 HEAD 和账本，复跑来源中的两条命令。对照退出码和原报告，分别记录两次耗时。来源变化时另取样本。',
+  } };
+}
