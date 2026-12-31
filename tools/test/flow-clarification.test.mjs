@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeRepo, runCli, scriptPath, sh, writeFile } from './helpers.mjs';
-import { scanMarkdown, hasClarification, hasDiagramDecision, hasTakeCards } from '../lib/flow.mjs';
+import { scanMarkdown, hasClarification, hasDiagramDecision, hasTakeCards, hasA1Plan } from '../lib/flow.mjs';
 
 for (const [title, check] of [['澄清', hasClarification], ['取卡', hasTakeCards], ['图示', hasDiagramDecision]]) {
   test('R7-M1 ' + title + ' 只认列表外的真实章节，组合缩进不改变边界', () => {
@@ -35,6 +35,63 @@ for (const [title, check] of [['澄清', hasClarification], ['取卡', hasTakeCa
     assert.equal(check('~~~\n- 示例\n' + heading + '\n示例\n~~~'), false);
   });
 }
+
+for (const [title, check] of [['澄清', hasClarification], ['取卡', hasTakeCards], ['图示', hasDiagramDecision]]) {
+  test('R8-M1 分隔线不应开启列表或让围栏内的' + title + '变为正文', () => {
+    for (const divider of ['- - -', '* * *', '_ _ _', '  -  -  -  -', '-\t-\t-']) {
+      for (const fence of ['~~~', '```']) {
+        const sample = [divider, '', '  ' + fence, '## ' + title, '示例', '  ' + fence].join('\n');
+        assert.equal(check(sample), false, sample);
+        assert.equal(check(sample + '\n## ' + title + '\n真实记录'), true, sample);
+      }
+    }
+  });
+
+  test('R8-M2 列表中的' + title + '按同一套表格和下划线标题规则核对', () => {
+    for (const [item, pad] of [['- 字段：', '  '], ['1. 字段：', '   '], ['- 外层：\n  * 字段：', '    ']]) {
+      const prefix = '## ' + title + '\n' + item + '\n\n' + pad;
+      for (const underline of ['---', '===', '-', '=']) {
+        assert.equal(check(prefix + '说明\n' + pad + underline), false);
+      }
+      for (const [header, separator] of [['|问题|答案|', '|---|---|'], ['问题 | 答案', '--- | ---']]) {
+        const table = prefix + header + '\n' + pad + separator;
+        assert.equal(check(table), false);
+        assert.equal(check(table + '\n' + pad + '| | |'), false);
+        assert.equal(check(table + '\n' + pad + '|范围|仅标题|'), true);
+      }
+    }
+  });
+}
+
+test('R8-A1 三节只取唯一顶格声明和明确首行，正文后可附图或表', () => {
+  const titles = ['澄清', '取卡', '图示'];
+  for (const title of titles) {
+    const other = titles.filter(x => x !== title).map(x => '## ' + x + '\n- 实际记录').join('\n');
+    const plan = section => '状态：approved\n' + other + '\n' + section;
+    const heading = '## ' + title + '\n';
+    for (const line of ['明确说明', '- 已知事实：已确认', '4-1 编码', '- `4-1` 分批建设']) {
+      const basic = plan(heading + '\n' + line);
+      assert.ok(hasA1Plan(basic), basic);
+      for (const next of ['- =', '- ==', '- 后续条目', '### 详情', '']) {
+        const sample = basic + '\n' + next;
+        assert.ok(hasA1Plan(sample), sample);
+        assert.ok(hasClarification(sample) && hasDiagramDecision(sample) && hasTakeCards(sample), sample);
+      }
+      assert.ok(hasA1Plan(basic + '\n\n```text\n## 澄清\n```\n'));
+      assert.ok(hasA1Plan(basic + '\n\n|结果|\n|---|\n|已确认|'));
+      assert.ok(!hasA1Plan(basic + '\n' + heading + '重复'));
+      assert.ok(!hasA1Plan(basic + '\n~~~\n未闭合'));
+      assert.ok(!hasA1Plan(basic + '\n  ~~~\n示例\n  ~~~'));
+    }
+    for (const body of ['- 字段：', '1. # 示例', '- 1) # 示例', '  缩进', '说明\n---', '说明\n后续\n===',
+      '字段 | 结果\n--- | ---', '|图|\n|---|\n|有数据|', '~~~\n示例\n~~~', '> 引用', '<!-- 占位 -->\n内容']) {
+      assert.equal(hasA1Plan(plan(heading + body)), false, body);
+    }
+    for (const prefix of [' ', '   ', '- ', '## 示例\n<!--\n', '- - -\n\n  ~~~\n']) {
+      assert.equal(hasA1Plan(plan(prefix + heading + '正文')), false, prefix);
+    }
+  }
+});
 
 test('R6-M3 缩进代码不能提供标题或正文，也不遮住后续真实章节', () => {
   for (const [title, check] of [['澄清', hasClarification], ['图示', hasDiagramDecision], ['取卡', hasTakeCards]]) {

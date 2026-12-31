@@ -473,6 +473,53 @@ for (const [open, close] of [['<!--', '-->'], ['~~~', '~~~']]) {
   });
 }
 
+for (const [name, sample] of [
+  ['M1 分隔线后代码', '- - -\n\n  ~~~\n## 澄清\n示例\n  ~~~'],
+  ['M2 列表空表', '## 澄清\n- 字段：\n\n  |问题|答案|\n  |---|---|'],
+  ['M2 列表纯标题', '## 澄清\n- 字段：\n\n  说明\n  ---'],
+]) {
+  test('R8-' + name + ' 不派发且 flow 指出缺口', async t => {
+    const { root, plan, build, cli } = fixture(t);
+    const spec = '状态：approved\n## 取卡\n4-1 分批编码\n## 图示\n不画：只改标题\n\n' + sample;
+    plan.base = build('docs/specs/R-020.md', spec);
+    let calls = 0;
+    const result = await runA1(root, { action: 'start', id: plan.id, data: plan },
+      { implement() { calls++; } }).catch(error => ({ code: error.code }));
+    assert.equal(calls, 0);
+    assert.equal(result.code, 'MISSING_PLAN');
+    assert.equal(cli('status').code, 'RUN_NOT_FOUND');
+    const r = spawnSync(process.execPath, [scriptPath('flow.mjs'), '--cwd', root,
+      '--card', plan.card, '--json'], { encoding: 'utf8' });
+    assert.equal(r.status, 0);
+    const flow = JSON.parse(r.stdout);
+    assert.equal(flow.stage, '建设');
+    assert.match(flow.next, /补齐需求澄清/);
+    assert.ok(flow.missing.some(line => line.includes('需求澄清')));
+  });
+}
+
+test('R8-A1 无法明确授权的格式只可人工建设，恢复旧计划也不派发', async t => {
+  const { root, plan, cli, build } = fixture(t);
+  const { record } = cli('start', plan);
+  const spec = '状态：approved\n## 澄清\n只改标题\n## 取卡\n4-1 分批编码\n## 图示\n|图|理由|\n|---|---|\n|无|只改标题|\n';
+  plan.base = build('docs/specs/R-020.md', spec);
+  legacy(record, run => {
+    run.head = run.mandate.base = run.events[0].head = plan.base;
+    run.spec = spec;
+  });
+  let calls = 0;
+  const result = await runA1(root, { action: 'resume', id: plan.id }, { implement() { calls++; } });
+  assert.equal(calls, 0);
+  assert.equal(result.code, 'MISSING_PLAN');
+  assert.equal(result.phase, 'stopped');
+  const r = spawnSync(process.execPath, [scriptPath('flow.mjs'), '--cwd', root,
+    '--card', plan.card, '--json'], { encoding: 'utf8' });
+  assert.equal(r.status, 0);
+  const flow = JSON.parse(r.stdout);
+  assert.ok(flow.have.some(line => line.includes('图示取舍')));
+  assert.match(flow.next, /A1.*暂停/);
+});
+
 test('R6-M3 缩进示例不能补足 A1 建设所需澄清', t => {
   const { plan, cli, build } = fixture(t);
   plan.base = build('docs/specs/R-020.md', '状态：approved\n\n    ~~~\n    ## 澄清\n    示例\n    ~~~\n\n## 取卡\n4-1\n## 图示\n不画：只改标题\n');

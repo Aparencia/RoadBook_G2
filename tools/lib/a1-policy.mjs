@@ -1,5 +1,5 @@
 import { git, parseTrailers, readCommits, resolveCommit } from './git.mjs';
-import { scanMarkdown, hasClarification, hasDiagramDecision, hasTakeCards } from './flow.mjs';
+import { scanMarkdown, hasA1Plan, hasClarification, hasDiagramDecision, hasTakeCards } from './flow.mjs';
 
 export function requireA1(ok, code) {
   if (!ok) throw Object.assign(new Error(code), { code });
@@ -100,7 +100,7 @@ export function authorizeBase(root, id, m) {
   const status = spec.split(/\r?\n/).find(line => line.trim() && !line.startsWith('# '));
   requireA1(/^状态[:：][ \t]*(approved|building)(?:[（( \t]|$)/.test(status)
     && stateAuthority(state, 'NOT_APPROVED').card === m.card, 'NOT_APPROVED');
-  requireA1(hasClarification(spec) && hasDiagramDecision(spec) && hasTakeCards(spec), 'MISSING_PLAN');
+  requireA1(hasA1Plan(spec) && hasClarification(spec) && hasDiagramDecision(spec) && hasTakeCards(spec), 'MISSING_PLAN');
   return spec;
 }
 

@@ -131,7 +131,7 @@ function isSectionProseLine(line) {
   if (!raw) return false;
   const unquoted = raw.replace(/^(?:>\s*)+/, '').trim();
   if (/^#{1,6}(?:\s|$)/.test(unquoted)) return false;
-  if (/^=+\s*$/.test(raw)) return false;
+  if (/^(?:=+|-+)$/.test(raw)) return false;
   if (/^([-*_])(?:\s*\1){2,}$/.test(raw)) return false;
   const content = unquoted
     .replace(/^(?:[-*+]|\d+[.)])\s+/, '')
@@ -191,7 +191,10 @@ function listLine(raw, offsets, fence, inComment) {
   // 退出所属列表时围栏结束。HTML 注释则仍需显式闭合。
   if (!inComment && (!fence || left)) {
     while (start < line.length) {
-      const marker = /^ {0,3}(?:[-+*]|\d{1,9}[.)])( +|$)/.exec(line.slice(start));
+      const rest = line.slice(start);
+      // 分隔线优先于列表标记，包括列表内部的分隔线。
+      if (/^ {0,3}([-*_])(?: *\1){2,} *$/.test(rest)) break;
+      const marker = /^ {0,3}(?:[-+*]|\d{1,9}[.)])( +|$)/.exec(rest);
       if (!marker) break;
       const spaces = marker[1].length;
       start += marker[0].length - spaces + (spaces >= 1 && spaces <= 4 ? spaces : 1);
@@ -264,6 +267,8 @@ export function scanMarkdown(text, { lists = true } = {}) {
     // 章节只能来自列表外的原始标题，去除注释不能制造一个新标题。
     const entry = { kind: offsets.length ? 'list' : 'text', text: out };
     if (heading) entry.heading = raw.trim();
+    // 单个连字符也能结束 Setext 标题，列表扫描可能已把它作为空项目吞掉。
+    if (/^(?:=+|-+)$/.test(original.trim())) entry.underline = true;
     entries.push(entry);
   }
   return entries;
@@ -290,19 +295,15 @@ function sectionHasSubstance(text, heading) {
       if (entry.text.trim() !== '') return true; // 围栏内有真实图/代码内容
       continue;
     }
-    if (entry.kind === 'list') {
-      if (isSectionProseLine(entry.text)) return true;
-      continue;
-    }
-    if (entry.kind !== 'text') continue;
+    if (entry.kind !== 'text' && entry.kind !== 'list') continue;
     const trimmed = entry.text.trim();
-    if (!trimmed) continue;
-    if (body[i + 1]?.kind === 'text' && /^(?:=+|-+)\s*$/.test(body[i + 1].text.trim())) continue; // Setext 标题的正文行
+    if (!trimmed || entry.underline || body[i + 1]?.underline) continue;
+    const next = body[i + 1]?.kind === entry.kind ? body[i + 1].text.trim() : '';
     if (isTableLine(trimmed) && ((trimmed.startsWith('|') && trimmed.endsWith('|')) ||
-        (body[i + 1]?.kind === 'text' && /^\|?\s*:?-{3,}:?\s*\|/.test(body[i + 1].text.trim())))) {
+        /^\|?\s*:?-{3,}:?\s*\|/.test(next))) {
       const rows = [];
       let k = i;
-      while (k < body.length && body[k].kind === 'text' && isTableLine(body[k].text)) {
+      while (k < body.length && body[k].kind === entry.kind && isTableLine(body[k].text)) {
         rows.push(body[k].text);
         k += 1;
       }
@@ -321,6 +322,38 @@ export function hasDiagramDecision(text) {
 
 export function hasClarification(text) {
   return sectionHasSubstance(text, '澄清');
+}
+
+// A1 只认原行上的明确声明。表格、图和嵌套列表仍可用于人工阅读。
+export function hasA1Plan(text) {
+  const lines = text.split(/\r?\n/);
+  const rows = scanMarkdown(text, { lists: false });
+  const required = new Set(['澄清', '取卡', '图示']);
+  let fenced = false;
+  for (const [i, row] of rows.entries()) {
+    const raw = lines[i];
+    if (row.kind === 'fenceContent') continue;
+    if (row.kind === 'fence') {
+      if (!/^(?:`{3}|~{3})[\w-]* *$/.test(raw)) return false;
+      fenced = !fenced;
+      continue;
+    }
+    // 不将去注释、去缩进后产生的字段或难以确定边界的块用于派发。
+    if (row.text !== raw || /<[A-Za-z!/?]|\r|\0|`{3}|~{3}/.test(raw)) return false;
+    const title = /^\s*##[ \t]+(澄清|取卡|图示)(?:[ \t]+#*)?\s*$/.exec(raw)?.[1];
+    if (!title) continue;
+    if (raw.trimEnd() !== '## ' + title || !required.delete(title)) return false;
+    let j = i + 1;
+    while (j < lines.length && !lines[j].trim()) j++;
+    const first = lines[j] ?? '';
+    const next = lines[j + 1] ?? '';
+    const statement = first.replace(/^- /, '');
+    if (!/^`?[\p{L}\p{N}]/u.test(statement) || /^\d{1,9}[.)](?:\s|$)/.test(statement)
+        || first.includes('|') || !isSectionProseLine(first)) return false;
+    // 避免把多行标题、表头或列表续行的第一行单独当成正文。
+    if (next.trim() && !/^(?:#{1,6} |- \S)/.test(next)) return false;
+  }
+  return !fenced && required.size === 0;
 }
 
 /** 已交付 = 该需求的提交被某个版本 tag 覆盖，且 tag 树 CHANGELOG 有本节（复用 trace 的 version 派生）。 */
@@ -414,6 +447,9 @@ export function buildFlow(root, card) {
     next = gaps.length
       ? `先在需求单补齐${gaps.join('、')}，再运行 flow 核对`
       : '按卡分批建设，每笔经提交前后验证与回执提交；交接前跑全量 gate，再请独立审查';
+    if (!gaps.length && !hasA1Plan(spec.text)) {
+      next = '人工可按卡分批建设。A1 暂停，请按 design/a1.md 核对唯一顶格标题、首行正文和代码围栏';
+    }
   } else {
     stage = '审查';
     next = '由人裁 must-fix；清零并放行后按 5-1 归档交付';
