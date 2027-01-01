@@ -1,0 +1,20 @@
+{
+  "tags": {
+    "autonomy": ["自治", "自动推进"],
+    "authorization": ["授权", "许可边界"],
+    "authentication": ["认证"],
+    "recovery": ["恢复", "中断恢复"]
+  },
+  "objects": [
+    {"id":"module.a1","kind":"package","source":"a1.md","depth":"L0","tags":["autonomy"],"aliases":["runner.a1"],"links":[{"type":"depends_on","target":"module.gate"}]},
+    {"id":"module.a1/design","kind":"document","parent":"module.a1","source":"a1.md#L1-L3","depth":"L1"},
+    {"id":"module.a1#authorization","kind":"section","parent":"module.a1/design","source":"a1.md#开始前","depth":"L2","tags":["authorization"],"importance":"critical","links":[{"type":"constrained_by","target":"project.rules"}]},
+    {"id":"module.a1#recovery","kind":"section","parent":"module.a1/design","source":"a1.md#预算、范围与恢复","depth":"L3","tags":["recovery"],"read_when":["modify-recovery"],"requires":["module.a1#authorization","module.a1#tests"],"watch":["tools/lib/a1.mjs","tools/lib/a1-policy.mjs"]},
+    {"id":"module.a1#handoff","kind":"section","parent":"module.a1/design","source":"a1.md#交接、裁决与验收","depth":"L2","read_when":["review-handoff"],"requires":["module.a1#stopped"]},
+    {"id":"module.a1#stopped","kind":"item","parent":"module.a1#handoff","source":"a1.md#运行停止后还能导出哪份报告？","depth":"L2","importance":"critical"},
+    {"id":"module.a1#runtime","kind":"implementation","repoSource":"tools/lib/a1.mjs","depth":"L4","links":[{"type":"implements","target":"module.a1#recovery"},{"type":"depends_on","target":"module.gate"}]},
+    {"id":"module.a1#tests","kind":"evidence","repoSource":"tools/test/a1.test.mjs","depth":"L4","links":[{"type":"verifies","target":"module.a1#runtime"}]},
+    {"id":"module.gate","kind":"implementation","repoSource":"tools/gate.mjs","depth":"L4"},
+    {"id":"project.rules","kind":"rule","repoSource":"AGENTS.md","depth":"L2"}
+  ]
+}

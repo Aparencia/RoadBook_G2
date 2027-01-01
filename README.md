@@ -132,6 +132,12 @@ node tools/archive.mjs verify --tag v0.9.0      # 或 --all
 
 `node tools/deletions.mjs [check] [--from <rev>] [--to <rev>] [--cwd <dir>] [--json]` 只读列出删除。默认从 HEAD 可达的最高版本标签查到 HEAD。未登记的非允许项或坏台账退出 1，无版本标签时用 `--from` 指定基线。台账格式见 [文档设计](design/docs.md)，不接入 gate 或 release check。
 
+## 文档编写
+
+后续文档按 [文档查询与接管指南](design/doc-query.md) 编写。新建前按对象、读者任务和适用范围查重，已有说明优先补原节。修改后核对引用、前提、例外和恢复步骤。当前操作指引链接权威原文，单次审查与历史证据独立保留，标明适用版本。
+
+已登记的文档包可用 `node tools/doc-query.mjs scan` 检查结构，用 `node tools/doc-query.mjs diff HEAD` 查看当前变更的影响。未登记的材料仍须用 Git 和文本搜索核对。工具不代替语义审查或人工裁决。
+
 ## 文档体检
 
 `node tools/docs.mjs doctor`：只读五行——槽位覆盖与未归类、触发器（本圈 `n/a`）、台账悬挂、process 积压、想法池到期。`IDEAS.md` 中满 30 个 UTC 日仍为 `idea` 的条目提示人评估 kill/promote，不自动改状态。`--json` 给同一份数据。

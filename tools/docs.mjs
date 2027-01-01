@@ -42,7 +42,8 @@ const LEDGER_PATH = 'docs/registry/docs.ledger.jsonl';
 const ALLOWED_LEDGER_STATES = new Set(['planned', 'deprecated', 'retired']);
 
 const USAGE = `用法：
-  node tools/docs.mjs doctor [--cwd <dir>] [--json]
+  node tools/docs.mjs doctor [--cwd <dir>] [--json] [--off process,lesson,judgment]
+  node tools/doc-query.mjs --help   文档包、查询、版本与影响
 
 只读输出五行：slots / triggers / ledger / process / ideas。
 退出码：0 报告完成；2 环境或用法错误。`;
@@ -55,7 +56,10 @@ function parseArgs(argv) {
     const arg = argv[i];
     if (arg === '--json') out.json = true;
     else if (arg === '--help' || arg === '-h') out.help = true;
-    else if (arg === '--cwd') {
+    else if (arg === '--off') {
+      out.off = [...new Set((argv[++i] ?? '').split(','))];
+      if (out.off.some(s => !['judgment', 'lesson', 'process'].includes(s))) throw new UsageError('--off 仅接受可选槽位');
+    } else if (arg === '--cwd') {
       const value = argv[++i];
       if (value === undefined) throw new UsageError('--cwd 缺值');
       out.cwd = value;
@@ -89,17 +93,46 @@ function slotOf(p) {
   return nameMatch(p);
 }
 
-function scanSlots(tracked) {
+const advice = {
+  rule: '核对项目约束或 AGENTS.md',
+  state: '确认当前任务与交接入口',
+  fact: '从接口、表或配置派生清单',
+  history: '确认版本记录与回退位置',
+};
+
+function titleSlot(root, file) {
+  if (!/\.md$/i.test(file)) return null;
+  const absolute = path.join(root, file);
+  if (!fs.lstatSync(absolute, { throwIfNoEntry: false })?.isFile() ||
+      !fs.realpathSync(absolute).startsWith(fs.realpathSync(root) + path.sep)) return null;
+  let fence;
+  for (const line of fs.readFileSync(absolute, 'utf8').replace(/^\uFEFF/, '').split(/\r?\n/)) {
+    if (fence) {
+      if (fence.test(line)) fence = null;
+      continue;
+    }
+    const marker = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+    if (marker) fence = new RegExp('^ {0,3}' + marker[0] + '{' + marker.length + ',}\\s*$');
+    const title = /^ {0,3}#\s+(.+)$/.exec(line)?.[1];
+    if (!title) continue;
+    const words = ['项目规则|约束', '项目状态|进度', '数据字典|接口清单', '决策记录|决策', '事故复盘|教训', '需求单|审查单|计划', '版本记录|变更日志'];
+    return SLOTS.find((s, i) => new RegExp('^(?:' + words[i] + '|' + s + ')(?:$|[ ：:·-])', 'i').test(title));
+  }
+}
+
+function scanSlots(root, tracked, disabled = []) {
   const docs = tracked.filter(isDoc);
   const bySlot = Object.fromEntries(SLOTS.map((slot) => [slot, []]));
   const unmatched = [];
   for (const file of docs) {
-    const slot = slotOf(file);
+    const slot = slotOf(file) || titleSlot(root, file);
     if (slot) bySlot[slot].push(file);
     else unmatched.push(file);
   }
-  const missing = SLOTS.filter((slot) => bySlot[slot].length === 0);
-  return { total: SLOTS.length, covered: SLOTS.length - missing.length, missing, bySlot, unmatched };
+  const enabled = SLOTS.filter(s => !disabled.includes(s));
+  const missing = enabled.filter(s => !bySlot[s].length);
+  const suggestions = missing.filter(s => advice[s]).map(s => ({ slot: s, advice: advice[s] }));
+  return { total: enabled.length, covered: enabled.length - missing.length, missing, disabled, suggestions, bySlot, unmatched };
 }
 
 function normalizeRel(p) {
@@ -204,10 +237,12 @@ export function ideaStats(text, now = Date.now()) {
   return { stale, oldestDays };
 }
 
-function doctor(root) {
+function doctor(root, off) {
   const ideas = path.join(root, 'IDEAS.md');
-  const tracked = gitZ(['ls-files', '-z'], { cwd: root }).parts;
-  const slots = scanSlots(tracked);
+  const scan = gitZ(['ls-files', '-z'], { cwd: root });
+  if (scan.code) throw new Error(scan.err);
+  const tracked = scan.parts;
+  const slots = scanSlots(root, tracked, off);
   return {
     slots,
     triggers: { status: 'n/a' },
@@ -218,7 +253,8 @@ function doctor(root) {
 }
 
 function human(stats) {
-  const missing = stats.slots.missing.length > 0 ? ` (missing: ${stats.slots.missing.join(', ')})` : '';
+  const missing = stats.slots.suggestions.map(s => ' ' + s.slot + ' 缺失，' + s.advice).join('') +
+    (stats.slots.disabled.length ? ' off=' + stats.slots.disabled.join(',') : '');
   const oldest = stats.process.oldestDays === null ? '-' : `${stats.process.oldestDays}d`;
   const triggers = stats.triggers.status === 'n/a' ? 'n/a（无计数）' : String(stats.triggers.status);
   return [
@@ -257,13 +293,25 @@ export function main(argv) {
   }
 
   const cwd = opts.cwd ? path.resolve(opts.cwd) : process.cwd();
-  const root = repoRoot(cwd);
+  if (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) {
+    finish(opts.json, {ok:false,code:'BAD_CWD',message:cwd}, '目录不可用：'+cwd, 2);
+    return;
+  }
+  let root;
+  try { root = repoRoot(cwd); } catch (error) {
+    finish(opts.json, { ok: false, code: error.code ?? 'READ_FAILED', message: error.message }, error.message, 2);
+    return;
+  }
   if (!root) {
     finish(opts.json, { ok: false, code: 'NOT_A_REPO', message: `${cwd} 不在 git 工作树里` }, `[红] NOT_A_REPO：${cwd} 不在 git 工作树里`, 2);
     return;
   }
 
-  const stats = doctor(root);
+  let stats;
+  try { stats = doctor(root, opts.off); } catch (error) {
+    finish(opts.json, { ok: false, code: 'READ_FAILED', message: error.message }, error.message, 2);
+    return;
+  }
   const payload = { ok: true, command: 'doctor', cwd: root, ...stats };
   finish(opts.json, payload, human(stats), 0);
 }
